@@ -14,7 +14,8 @@ const API = (() => {
   // ---------------------------------------------------------------------------
 
   async function _request(method, path, { body, params, signal } = {}) {
-    if (HostedWorkspace.enabled) throw new Error('This feature requires the local IDE backend. Browser workspaces support editing and ZIP export.');
+    if (HostedWorkspace.enabled && path !== '/api/hosted-ai')
+      throw new Error('This feature requires the local IDE backend.');
     let url = `${BASE}${path}`;
     if (params) {
       const qs = new URLSearchParams(
@@ -259,6 +260,16 @@ const API = (() => {
       fs[key] = HostedWorkspace[key];
     for (const key of ['open','openDemo','close','recent','removeRecent','state'])
       workspace[key] = HostedWorkspace[key];
+    agent.chat = async (messages, activeFile) => {
+      await Editor.flush();
+      const files = await HostedWorkspace.aiContext(activeFile, messages.at(-1)?.content || '');
+      return post('/api/hosted-ai', { mode: 'chat', messages, files });
+    };
+    agent.develop = async (request, activeFile, messages = []) => {
+      await Editor.flush();
+      const files = await HostedWorkspace.aiContext(activeFile, request);
+      return post('/api/hosted-ai', { mode: 'develop', request, messages, files });
+    };
   }
   return { fs, workspace, terminal, health, analysis, search, impact, agent, validation, source, migration };
 })();

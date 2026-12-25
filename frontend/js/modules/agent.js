@@ -124,6 +124,7 @@ const Agent = (() => {
         <span class="impact-group-count">${(bundle.patches || []).length}</span>
       </div>
       <div class="agent-changes-list">${_changesList(bundle.patches || [])}</div>
+      ${bundle.hosted && !bundle.validation.summary.failed ? '<button class="btn btn-primary" id="btn-apply-browser-changes">Apply to browser workspace</button>' : ''}
 
       <div class="agent-validation ${val.summary.failed ? 'has-fail' : (val.summary.warnings ? 'has-warn' : 'all-pass')}">
         <span>Validation:</span>
@@ -141,7 +142,36 @@ const Agent = (() => {
     c.querySelectorAll('.agent-change-row[data-path]').forEach(row => {
       row.addEventListener('click', () => _openDiffForPath(row.dataset.path));
     });
+    c.querySelector('#btn-apply-browser-changes')?.addEventListener('click', () =>
+      applyHosted().catch(err => Toast.show('Apply failed: ' + err.message, 'error')));
   }
+
+  function hasHostedProposal() { return Boolean(_bundle?.hosted && !_bundle.applied); }
+
+  async function applyHosted() {
+    if (!hasHostedProposal() || !_activeProject) throw new Error('No browser proposal is available.');
+    if (_bundle.validation.summary.failed) throw new Error('Resolve syntax errors before applying.');
+    const bundle = _bundle, project = _activeProject;
+    const confirmed = await Helpers.confirmModal({
+      title: 'Apply proposed changes',
+      message: 'Apply the reviewed files to this browser workspace? Export a ZIP to keep a backup.',
+      confirmText: 'Apply changes'
+    });
+    if (!confirmed) return false;
+    if (_bundle !== bundle || _activeProject !== project) throw new Error('The workspace changed.');
+    await Editor.flush();
+    if (_bundle !== bundle || _activeProject !== project) throw new Error('The workspace changed.');
+    await HostedWorkspace.applyPatches(bundle.patches, project);
+    _bundle.applied = true;
+    const button = document.getElementById('btn-apply-browser-changes');
+    if (button) { button.disabled = true; button.textContent = 'Applied'; }
+    await Editor.refreshOpenFiles(bundle.patches.map(p => p.path));
+    EventBus.emit('explorer:refresh');
+    Toast.show('Changes applied to browser workspace.', 'success');
+    return true;
+  }
+
+  function rejectHosted() { _bundle = null; _clearUI(); }
 
   function _fileGroup(title, items, type) {
     items = items || [];
@@ -288,7 +318,7 @@ const Agent = (() => {
     return rows;
   }
 
-  return { init, openDiff };
+  return { init, openDiff, hasHostedProposal, applyHosted, rejectHosted };
 })();
 
 // Bind globally for direct calls

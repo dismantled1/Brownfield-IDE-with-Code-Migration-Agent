@@ -193,7 +193,20 @@ const ChatPanel = (() => {
         /^(?:find|search)\s+/.test(lowerText) ||
         /^show (?:files|apis|endpoints)\b/.test(lowerText);
 
-      if (isSourceQuery) {
+      if (HostedWorkspace.enabled && Agent.hasHostedProposal() && (sIsApply || vIsApprove || vIsReject)) {
+        if (vIsReject) {
+          Agent.rejectHosted();
+          _removeLoadingBubble();
+          _addMessage('bot', 'The proposal was discarded.');
+        } else {
+          const applied = await Agent.applyHosted();
+          _removeLoadingBubble();
+          _addMessage('bot', applied ? 'Changes applied to the browser workspace.' : 'Changes were not applied.');
+        }
+      } else if (HostedWorkspace.enabled && vIsRunVal && Agent.hasHostedProposal()) {
+        _removeLoadingBubble();
+        _addMessage('bot', 'The proposal includes syntax checks for Python and JSON. Running tests requires the local IDE.');
+      } else if (isSourceQuery) {
         const Src = typeof Source !== 'undefined' ? Source : null;
         if (!Src) {
           _removeLoadingBubble();
@@ -262,12 +275,12 @@ const ChatPanel = (() => {
           EventBus.emit('agent:error', { message: err.message });
           throw err;
         }
-      } else if (isReferencesQuery) {
+      } else if (isReferencesQuery && !HostedWorkspace.enabled) {
         const symbol = _extractReferenceSymbol(text);
         const data = await API.search.references(symbol);
         _removeLoadingBubble();
         _addMessage('bot', _formatReferencesResponse(symbol, data));
-      } else if (isImpactQuery) {
+      } else if (isImpactQuery && !HostedWorkspace.enabled) {
         const { type, target } = _parseImpactTarget(text);
         // Emitting triggers sidebar rendering and vis.js dependency highlights
         EventBus.emit('impact:trigger', { type, target });
@@ -275,7 +288,7 @@ const ChatPanel = (() => {
         const data = await API.impact.analyze(type, target);
         _removeLoadingBubble();
         _addMessage('bot', _formatImpactResponse(target, data));
-      } else if (isSearchQuery) {
+      } else if (isSearchQuery && !HostedWorkspace.enabled) {
         // Trigger sidebar search results panel in parallel
         EventBus.emit('search:trigger', { query: text });
         
@@ -724,6 +737,10 @@ ${summary.chains.length > 5 ? `* ... and ${summary.chains.length - 5} more chain
   }
 
   function _formatAgentResponse(bundle) {
+    if (bundle.hosted) {
+      const count = (bundle.patches || []).length;
+      return `### Proposed changes\n\n${bundle.understanding || ''}\n\n${count} file(s) proposed. Open **Development Plan** to review diffs and apply changes. Python and JSON syntax checks run on the server. Tests require the local IDE.`;
+    }
     const plan = bundle.plan || {};
     const risk = bundle.risk || { level: 'Low', explanation: '' };
     const riskIcon = risk.level === 'High' ? '🔴' : (risk.level === 'Medium' ? '🟡' : '🟢');

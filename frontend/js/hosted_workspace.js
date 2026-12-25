@@ -230,8 +230,56 @@ const HostedWorkspace = (() => {
     link.href = url; link.download = project.name.replace(/[^\w .-]/g, '_') + '.zip';
     link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  const sensitive = /(^|[._/\\-])(secret|secrets|credentials|password|private|token|keys?)([._/\\-]|$)/i;
+  const secretValue = /\b(?:gsk_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,})\b|-----BEGIN [^-]*PRIVATE KEY-----|\b(?:api[_-]?key|password|secret|access[_-]?token|authorization)\s*[:=]/i;
+  async function aiContext(activeFile, query = '') {
+    const project = await current();
+    const words = (query.toLowerCase().match(/[a-z0-9_]{3,}/g) || []).slice(0, 15);
+    const paths = [...project.files.keys()].filter(p =>
+      !p.split('/').some(part => part.startsWith('.')) && !sensitive.test(p) &&
+      /\.(py|js|jsx|ts|tsx|java|cs|go|rs|rb|php|c|cpp|h|html|css|sql|md|json|ya?ml|toml)$/i.test(p));
+    paths.sort((a,b) => {
+      const score = p => (p === activeFile ? 1000 : 0) + words.filter(w => p.toLowerCase().includes(w)).length;
+      return score(b) - score(a);
+    });
+    const files = [];
+    let total = 0;
+    for (const path of paths) {
+      const bytes = project.files.get(path);
+      if (bytes.length > 12000 || bytes.includes(0)) continue;
+      let content;
+      try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { continue; }
+      if (secretValue.test(content) || total + content.length > 36000) continue;
+      files.push({ path, content }); total += content.length;
+      if (files.length >= 12) break;
+    }
+    return files;
+  }
+  async function applyPatches(patches, expected) {
+    return mutate(expected, project => {
+      for (const patch of patches) {
+        const path = clean(patch.path);
+        if (sensitive.test(path) || path.split('/').some(p => p.startsWith('.')) || patch.syntax_failed)
+          throw new Error('A proposed change needs review.');
+        const bytes = project.files.get(path);
+        if (patch.change_type === 'modify') {
+          if (!bytes || new TextDecoder().decode(bytes) !== patch.before) throw new Error(path + ' changed since the proposal.');
+        } else if (patch.change_type !== 'create' || bytes || project.folders.has(path)) {
+          throw new Error('Cannot create ' + path);
+        }
+        let dir = parent(path);
+        while (dir) { if (project.files.has(dir)) throw new Error('A parent path is a file.'); dir = parent(dir); }
+      }
+      for (const patch of patches) {
+        addParents(project, patch.path);
+        project.files.set(patch.path, encoder.encode(patch.after));
+      }
+      return { success: true };
+    });
+  }
   return { enabled, open, openDemo: demo, uploadZip, uploadFolder, tree, children, readFile, writeFile,
     createFile: p => create(p, false), createFolder: p => create(p, true), deleteItem, rename, search, exportZip,
+    aiContext, applyPatches,
     close: async () => { await writes; active = null; return { success: true }; },
     recent: async () => (await all()).filter(p => !p.hidden).sort((a,b) => b.opened_at.localeCompare(a.opened_at))
       .map(p => ({ path: uri(p.id), name: p.name, opened_at: p.opened_at })),
