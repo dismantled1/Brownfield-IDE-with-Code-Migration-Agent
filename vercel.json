@@ -1,47 +1,11 @@
 {
-  "version": 2,
-  "builds": [
-    {
-      "src": "api/hosted_ai.py",
-      "use": "@vercel/python"
-    },
-    {
-      "src": "backend/main.py",
-      "use": "@vercel/python"
-    },
-    {
-      "src": "frontend/**",
-      "use": "@vercel/static"
-    }
-  ],
-  "routes": [
-    {
-      "src": "/api/hosted-ai",
-      "dest": "api/hosted_ai.py"
-    },
-    {
-      "src": "/api/(.*)",
-      "dest": "backend/main.py"
-    },
-    {
-      "src": "/ws/(.*)",
-      "dest": "backend/main.py"
-    },
-    {
-      "src": "/(css|js)/(.*)",
-      "dest": "frontend/$1/$2"
-    },
-    {
-      "src": "/vendor/(.*)",
-      "dest": "frontend/vendor/$1"
-    },
-    {
-      "src": "/(favicon\\.ico|favicon\\.svg|favicon-32\\.png|apple-touch-icon\\.png|workspace-contours\\.svg)",
-      "dest": "frontend/$1"
-    },
-    {
-      "src": "/(.*)",
-      "dest": "frontend/index.html"
-    }
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": "frontend",
+  "rewrites": [
+    { "source": "/api/hosted-ai", "destination": "/api/hosted_ai" },
+    { "source": "/api/:path*", "destination": "/api/index?__bf_route=:path*" },
+    { "source": "/:path*", "destination": "/index.html" }
   ]
 }
