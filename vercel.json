@@ -24,6 +24,14 @@
       "dest": "frontend/$1/$2"
     },
     {
+      "src": "/vendor/(.*)",
+      "dest": "frontend/vendor/$1"
+    },
+    {
+      "src": "/(favicon\\.ico|favicon\\.svg|favicon-32\\.png|apple-touch-icon\\.png|workspace-contours\\.svg)",
+      "dest": "frontend/$1"
+    },
+    {
       "src": "/(.*)",
       "dest": "frontend/index.html"
     }
