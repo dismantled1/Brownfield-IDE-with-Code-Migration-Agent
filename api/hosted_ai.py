@@ -69,11 +69,20 @@ def groq(messages, max_tokens, json_mode=False):
         body["response_format"] = {"type": "json_object"}
     request = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions",
         data=json.dumps(body).encode(), headers={"Authorization": "Bearer " + key,
-        "Content-Type": "application/json"}, method="POST")
+        "Content-Type": "application/json", "User-Agent": "BrownfieldIDE/1.0"}, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=45) as response:
             data = json.load(response)
         return data["choices"][0]["message"]["content"] or ""
+    except urllib.error.HTTPError as exc:
+        messages_by_status = {
+            400: "Groq rejected the request or model configuration.",
+            401: "Groq rejected the server API key. Update GROQ_API_KEY in Vercel and redeploy.",
+            403: "Groq denied access to the configured model or account.",
+            404: "The configured Groq model was not found. Check GROQ_MODEL in Vercel.",
+            429: "Groq rate or usage limit reached. Try again later.",
+        }
+        raise RuntimeError(messages_by_status.get(exc.code, f"Groq returned HTTP {exc.code}. Try again later.")) from exc
     except (OSError, KeyError, ValueError, IndexError) as exc:
         raise RuntimeError("Groq could not complete the request. Check the server key, model and quota.") from exc
 
