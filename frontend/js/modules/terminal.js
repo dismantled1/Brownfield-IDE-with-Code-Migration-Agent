@@ -93,7 +93,10 @@ const TerminalManager = (() => {
 
     let sessionId, sessionCwd;
     try {
-      const res = await API.terminal.create(cwd, 80, 24);
+      if (HostedWorkspace.enabled && !cwd) throw new Error('Open a workspace first.');
+      const res = HostedWorkspace.enabled
+        ? { session_id: crypto.randomUUID(), cwd: '/' }
+        : await API.terminal.create(cwd, 80, 24);
       sessionId  = res.session_id;
       sessionCwd = res.cwd;
     } catch (err) {
@@ -182,8 +185,9 @@ const TerminalManager = (() => {
     _sessions[sessionId] = { term, fitAddon, ws: null, tabEl, paneEl, alive: true };
 
     // ── 9. Connect WebSocket ───────────────────────────────────────────────
-    const ws = _connectWebSocket(sessionId, term, fitAddon);
+    const ws = HostedWorkspace.enabled ? null : _connectWebSocket(sessionId, term, fitAddon);
     _sessions[sessionId].ws = ws;
+    if (HostedWorkspace.enabled) _sessions[sessionId].hosted = HostedTerminal.create(term, cwd);
 
     // ── 10. Forward user keystrokes → WebSocket ───────────────────────────
     term.onData(data => {
@@ -331,9 +335,12 @@ const TerminalManager = (() => {
 
     // Close WS gracefully
     try { session.ws?.close(); } catch { /* ignore */ }
+    session.hosted?.close();
 
     // Tell server to kill the PTY
-    try { await API.terminal.kill(sessionId); } catch { /* ignore */ }
+    if (!HostedWorkspace.enabled) {
+      try { await API.terminal.kill(sessionId); } catch { /* ignore */ }
+    }
 
     // Dispose xterm
     try { session.term.dispose(); } catch { /* ignore */ }

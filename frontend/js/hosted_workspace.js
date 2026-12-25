@@ -277,9 +277,39 @@ const HostedWorkspace = (() => {
       return { success: true };
     });
   }
+  async function terminalSnapshot(expected) {
+    await writes;
+    const project = await current(expected);
+    return { project: uri(project.id), files: [...project.files], folders: [...project.folders] };
+  }
+  function terminalCommit(snapshot, changes) {
+    const equal = (a, b) => a === b || (a && b && a.length === b.length && a.every((v, i) => v === b[i]));
+    return mutate(snapshot.project, project => {
+      const original = new Map(snapshot.files);
+      const seen = new Set();
+      for (const [raw, bytes] of changes) {
+        const path = clean(raw);
+        if (seen.has(path) || !(bytes instanceof Uint8Array) || project.folders.has(path) ||
+            !equal(project.files.get(path), original.get(path))) {
+          throw new Error('A file changed in the editor. Terminal changes were not saved.');
+        }
+        let dir = parent(path);
+        while (dir) {
+          if (project.files.has(dir)) throw new Error('A parent path is a file.');
+          dir = parent(dir);
+        }
+        seen.add(path);
+      }
+      for (const [path, bytes] of changes) { project.files.set(path, bytes); addParents(project, path); }
+      const size = [...project.files.values()].reduce((n, bytes) => n + bytes.length, 0);
+      if (size > limit || project.files.size + project.folders.size > 10000)
+        throw new Error('Terminal changes exceed browser workspace limits.');
+      return [...seen];
+    });
+  }
   return { enabled, open, openDemo: demo, uploadZip, uploadFolder, tree, children, readFile, writeFile,
     createFile: p => create(p, false), createFolder: p => create(p, true), deleteItem, rename, search, exportZip,
-    aiContext, applyPatches,
+    aiContext, applyPatches, terminalSnapshot, terminalCommit,
     close: async () => { await writes; active = null; return { success: true }; },
     recent: async () => (await all()).filter(p => !p.hidden).sort((a,b) => b.opened_at.localeCompare(a.opened_at))
       .map(p => ({ path: uri(p.id), name: p.name, opened_at: p.opened_at })),

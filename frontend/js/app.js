@@ -237,8 +237,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         catch (err) { Toast.show('Export failed: ' + err.message, 'error'); }
       });
     }
-    const terminal = document.getElementById('btn-new-terminal');
-    if (terminal) { terminal.disabled = true; terminal.title = 'Terminal requires the local IDE.'; }
   }
 
   // Ensure correct initial display states

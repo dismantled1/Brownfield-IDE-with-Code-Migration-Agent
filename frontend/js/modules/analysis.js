@@ -8,6 +8,7 @@
 const Analysis = (() => {
   let _pollInterval = null;
   let _activeProjectPath = null;
+  let _projectName = '';
 
   function init() {
     _bindAccordion();
@@ -15,6 +16,7 @@ const Analysis = (() => {
     // Listen for project lifecycle events
     EventBus.on('project:opened', ({ projectName, projectPath }) => {
       _activeProjectPath = projectPath;
+      _projectName = projectName;
       _triggerAnalysis();
     });
 
@@ -45,6 +47,35 @@ const Analysis = (() => {
   }
 
   async function _triggerAnalysis() {
+    if (HostedWorkspace.enabled) {
+      try {
+        const snapshot = await HostedWorkspace.terminalSnapshot(_activeProjectPath);
+        const extensions = { py: 'PYTHON', js: 'JAVASCRIPT', jsx: 'JAVASCRIPT', ts: 'TYPESCRIPT',
+          tsx: 'TYPESCRIPT', html: 'HTML', css: 'CSS', java: 'JAVA', json: 'JSON' };
+        const counts = {};
+        let modules = 0, classes = 0, functions = 0;
+        for (const [path, bytes] of snapshot.files) {
+          const lang = extensions[path.split('.').pop().toLowerCase()];
+          if (!lang) continue;
+          counts[lang] = (counts[lang] || 0) + 1;
+          if (['PYTHON', 'JAVASCRIPT', 'TYPESCRIPT', 'JAVA'].includes(lang)) {
+            modules++;
+            if (bytes.length <= 1000000) {
+              const source = new TextDecoder().decode(bytes);
+              classes += (source.match(/^\s*(?:export\s+)?class\s+\w+/gm) || []).length;
+              functions += (source.match(/^\s*(?:async\s+)?(?:def|function)\s+\w+/gm) || []).length;
+            }
+          }
+        }
+        const total = Object.values(counts).reduce((a, b) => a + b, 0);
+        const languages = Object.fromEntries(Object.entries(counts).sort((a,b) => b[1] - a[1])
+          .map(([lang, count]) => [lang, Math.round(100 * count / total)]));
+        const data = { status: 'completed', project_path: _projectName,
+          stats: { files: snapshot.files.length, folders: snapshot.folders.length, modules, classes, functions, languages } };
+        _updateOverviewUI(data); _updateStatisticsUI(data);
+      } catch (err) { _renderError(Helpers.escapeHtml(err.message)); }
+      return;
+    }
     try {
       _renderInitialLoading();
       
@@ -97,7 +128,7 @@ const Analysis = (() => {
     if (!container) return;
 
     const path = data.project_path || '';
-    const name = path.split(/[/\\]/).pop() || 'Project';
+    const name = Helpers.escapeHtml(path.split(/[/\\]/).pop() || 'Project');
     
     // Inferred project type based on detected languages
     let projectType = 'Mixed Project';
