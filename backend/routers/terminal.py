@@ -5,6 +5,8 @@ Terminal Router — REST endpoints and WebSocket handler for terminal sessions.
 import asyncio
 import json
 import logging
+from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
@@ -28,7 +30,7 @@ router = APIRouter()
 
 @router.post("/api/terminal/create", response_model=CreateTerminalResponse,
              summary="Create a terminal session")
-async def create_terminal(body: CreateTerminalRequest):
+def create_terminal(body: CreateTerminalRequest):
     """
     Create a new terminal session.  If no cwd is provided, defaults to the
     currently open project root.
@@ -40,7 +42,14 @@ async def create_terminal(body: CreateTerminalRequest):
         import os
         cwd = os.path.expanduser("~")
 
-    session_id = terminal_manager.create_session(cwd, cols=body.cols, rows=body.rows)
+    directory = Path(cwd).resolve()
+    if not directory.is_dir():
+        raise HTTPException(status_code=400, detail="Terminal working directory does not exist.")
+    cwd = str(directory)
+    try:
+        session_id = terminal_manager.create_session(cwd, cols=body.cols, rows=body.rows)
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     return CreateTerminalResponse(session_id=session_id, cwd=cwd)
 
 
@@ -80,6 +89,10 @@ async def terminal_websocket(websocket: WebSocket, session_id: str):
       {"type": "exit"}
       {"type": "error",  "message": "..."}
     """
+    origin = websocket.headers.get("origin")
+    if origin and urlsplit(origin).netloc.lower() != websocket.headers.get("host", "").lower():
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     logger.info(f"WS connected: terminal/{session_id[:8]}")
 
@@ -99,6 +112,7 @@ async def terminal_websocket(websocket: WebSocket, session_id: str):
                 if data is None:
                     # Process exited
                     await websocket.send_text(json.dumps({"type": "exit"}))
+                    await websocket.close()
                     break
                 if data:
                     await websocket.send_text(json.dumps({"type": "output", "data": data}))
@@ -113,17 +127,22 @@ async def terminal_websocket(websocket: WebSocket, session_id: str):
             raw = await websocket.receive_text()
             try:
                 msg = json.loads(raw)
+                if not isinstance(msg, dict):
+                    continue
                 msg_type = msg.get("type")
 
                 if msg_type == "input":
-                    session.write(msg.get("data", ""))
+                    data = msg.get("data", "")
+                    if isinstance(data, str) and len(data) <= 65536:
+                        session.write(data)
                 elif msg_type == "resize":
                     rows = int(msg.get("rows", 24))
                     cols = int(msg.get("cols", 80))
-                    session.resize(rows, cols)
+                    if 2 <= rows <= 300 and 2 <= cols <= 500:
+                        session.resize(rows, cols)
                 else:
                     logger.warning(f"Unknown WS message type: {msg_type}")
-            except (json.JSONDecodeError, ValueError) as exc:
+            except (json.JSONDecodeError, ValueError, TypeError) as exc:
                 logger.debug(f"Bad WS message: {exc}")
 
     except WebSocketDisconnect:
@@ -132,6 +151,7 @@ async def terminal_websocket(websocket: WebSocket, session_id: str):
         logger.error(f"WS error: {exc}")
     finally:
         pump_task.cancel()
+        terminal_manager.kill_session(session_id)
         try:
             await websocket.close()
         except Exception:

@@ -22,6 +22,7 @@ import uuid
 import difflib
 import logging
 import re
+import threading
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Tuple
@@ -30,6 +31,7 @@ from backend.services.analysis_service import analysis_manager
 from backend.services.search_service import search_service
 from backend.services.impact_service import impact_service
 from backend.services.llm import get_active_provider, list_providers
+from backend.services.chat_service import _safe_file, _SENSITIVE, redact
 
 logger = logging.getLogger(__name__)
 
@@ -60,13 +62,20 @@ class DevelopmentAgent:
     def __init__(self):
         self.project_path = ""
         self._results: Dict[str, Dict[str, Any]] = {}
+        self._lock = threading.Lock()
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
-    def develop(self, request: str, project_root: str) -> Dict[str, Any]:
+    def develop(self, request: str, project_root: str, active_file: str | None = None,
+                messages: list[dict] | None = None) -> Dict[str, Any]:
         """Produce a full proposed-change bundle for *request*."""
+        with self._lock:
+            return self._develop(request, project_root, active_file, messages)
+
+    def _develop(self, request: str, project_root: str, active_file: str | None,
+                 messages: list[dict] | None) -> Dict[str, Any]:
         started = time.time()
         self.project_path = str(Path(project_root).resolve())
         self._ensure_context_ready()
@@ -76,6 +85,19 @@ class DevelopmentAgent:
         topic = self._extract_topic(request, intent)
 
         context = self.build_context(topic, intent)
+        root = Path(self.project_path)
+        selected = _safe_file(root, active_file or "")
+        if selected:
+            rel = selected.relative_to(root).as_posix()
+            context["files"] = [f for f in context["files"] if f["path"] != rel]
+            context["files"].insert(0, {
+                "path": rel, "language": selected.suffix.lstrip("."),
+                "snippet": self._read_snippet(rel, max_chars=12000),
+            })
+        context["conversation"] = [
+            {"role": m["role"], "content": redact(m["content"][:2000])}
+            for m in (messages or [])[-8:]
+        ]
 
         provider = get_active_provider()
         used_provider = "offline"
@@ -89,9 +111,7 @@ class DevelopmentAgent:
                 used_provider = provider.key
 
         if not plan:
-            plan = self._offline_plan(request, intent, topic, context)
-            changes = self._offline_changes(intent, topic, context, plan)
-            used_provider = "offline"
+            raise RuntimeError("The AI provider could not generate a valid change plan. Check the provider and try again.")
 
         patches = self._build_patches(changes)
         validation = self._validate(patches)
@@ -100,6 +120,7 @@ class DevelopmentAgent:
         plan_id = uuid.uuid4().hex[:12]
         bundle = {
             "plan_id": plan_id,
+            "project_path": self.project_path,
             "request": request,
             "intent": intent,
             "topic": topic,
@@ -185,11 +206,12 @@ class DevelopmentAgent:
         try:
             impact_service.ensure_graph_ready(self.project_path)
         except Exception as exc:
-            logger.warning(f"Agent: impact graph check warning: {exc}")
-        try:
-            search_service.ensure_indexed(self.project_path)
-        except Exception as exc:
-            logger.warning(f"Agent: search index check warning: {exc}")
+            logger.warning(f"Agent: impact graph not ready: {exc}")
+        if not search_service.apis or search_service.project_path != self.project_path:
+            try:
+                search_service.build_index(self.project_path)
+            except Exception as exc:
+                logger.warning(f"Agent: search index build failed: {exc}")
 
     def build_context(self, topic: str, intent: str) -> Dict[str, Any]:
         """Select the most relevant files (and their structure) for the request."""
@@ -238,19 +260,20 @@ class DevelopmentAgent:
         }
 
     def _read_snippet(self, rel_path: str, max_chars: int = MAX_SNIPPET_CHARS) -> str:
-        full = Path(self.project_path) / rel_path
+        full = _safe_file(Path(self.project_path).resolve(), rel_path)
         try:
-            if full.exists() and full.is_file():
-                text = full.read_text(encoding="utf-8", errors="replace")
-                return text[:max_chars]
+            if full:
+                with full.open(encoding="utf-8", errors="replace") as f:
+                    return redact(f.read(max_chars))
         except Exception:
             pass
         return ""
 
     def _read_full(self, rel_path: str) -> str:
-        full = Path(self.project_path) / rel_path
+        root = Path(self.project_path).resolve()
         try:
-            if full.exists() and full.is_file():
+            full = _safe_file(root, rel_path)
+            if full:
                 return full.read_text(encoding="utf-8", errors="replace")
         except Exception:
             pass
@@ -267,15 +290,35 @@ class DevelopmentAgent:
             "(brownfield) codebase. Propose precise, minimal changes. You MUST "
             "return ONLY a JSON object — no markdown fences, no prose."
         )
+        # Supply complete files where possible so a full-file replacement cannot
+        # silently discard code outside a short search snippet.
+        root = Path(self.project_path).resolve()
+        remaining = 60000
+        for file in context.get("files", []):
+            path = _safe_file(root, file["path"])
+            file["complete"] = False
+            if not path:
+                continue
+            try:
+                with path.open(encoding="utf-8", errors="replace") as source:
+                    content = source.read(min(24000, remaining) + 1)
+                safe = redact(content)
+                file["complete"] = len(content) <= min(24000, remaining) and safe == content
+                file["snippet"] = safe[:min(24000, remaining)]
+                remaining = max(0, remaining - len(file["snippet"]))
+            except OSError:
+                continue
         ctx_json = json.dumps({
-            "request": request,
+            "request": redact(request),
             "intent": intent,
             "topic": topic,
             "languages": context.get("languages"),
             "modules": context.get("modules"),
             "apis": context.get("apis"),
             "files": context.get("files"),
-        }, indent=2)[:12000]
+            "conversation": context.get("conversation", []),
+        }, indent=2)
+        ctx_json = redact(ctx_json)
 
         prompt = (
             f"Codebase context:\n```json\n{ctx_json}\n```\n\n"
@@ -290,7 +333,8 @@ class DevelopmentAgent:
             '     "content": "FULL new file content (omit for delete)"}\n'
             "  ]\n"
             "}\n"
-            "Only include files you actually change. Keep existing code intact "
+            "Only include files you actually change. Modify existing files only when "
+            "their context has complete=true. Keep existing code intact "
             "except where the task requires edits. Paths are relative to the project root."
         )
 
@@ -305,16 +349,28 @@ class DevelopmentAgent:
             return None
 
         raw_changes = data.get("changes", []) or []
+        complete_paths = {f["path"] for f in context.get("files", []) if f.get("complete")}
         changes: List[Dict[str, Any]] = []
         for ch in raw_changes:
             if not isinstance(ch, dict) or not ch.get("path"):
                 continue
             path = ch["path"].replace("\\", "/").lstrip("/")
+            if _SENSITIVE.search(path) or any(part.startswith(".") for part in Path(path).parts):
+                continue
+            try:
+                target = (root / path).resolve()
+                target.relative_to(root)
+            except (OSError, ValueError):
+                continue
+            if target.exists() and path not in complete_paths:
+                raise RuntimeError(f"Cannot safely replace {path} because its full content was unavailable to the agent.")
             ctype = ch.get("change_type", "modify")
+            if ctype not in ("modify", "create", "delete"):
+                continue
             before = self._read_full(path)
-            if ctype == "create" and before:
+            if ctype == "create" and target.exists():
                 ctype = "modify"
-            if ctype == "modify" and not before:
+            if ctype == "modify" and not target.exists():
                 ctype = "create"
             after = "" if ctype == "delete" else (ch.get("content") or "")
             changes.append({

@@ -55,12 +55,14 @@ const MigrationAgent = (() => {
   // ---------------------------------------------------------------------------
 
   function init() {
+    document.getElementById('btn-download-file')?.addEventListener('click', () => _download('file', _selectedPath));
+    document.getElementById('btn-download-folder')?.addEventListener('click', () => {
+      const folder = _selectedPath?.split('/').slice(0, -1).join('/');
+      if (folder) _download('folder', folder);
+    });
+    document.getElementById('btn-download-project')?.addEventListener('click', () => _download('project'));
     document.getElementById('btn-diff-split')?.addEventListener('click', () => _setDiffView('split'));
     document.getElementById('btn-diff-unified')?.addEventListener('click', () => _setDiffView('unified'));
-
-    document.getElementById('btn-download-file')?.addEventListener('click', _downloadFile);
-    document.getElementById('btn-download-folder')?.addEventListener('click', _downloadFolder);
-    document.getElementById('btn-download-project')?.addEventListener('click', _downloadProject);
 
     document.getElementById('migration-gen-filters')?.addEventListener('click', (e) => {
       const chip = e.target.closest('.migration-gen-filter');
@@ -74,37 +76,25 @@ const MigrationAgent = (() => {
     EventBus.on('project:closed', reset);
   }
 
-  function _downloadFile() {
-    if (!_selectedPath) {
-      Toast.show('Select a generated file to download.', 'warning');
-      return;
-    }
-    const url = API.migration.downloadFileUrl(_selectedPath);
-    _triggerDownload(url);
+  function _download(scope, path) {
+    const link = document.createElement('a');
+    link.href = scope === 'file' ? API.migration.downloadFileUrl(path)
+      : scope === 'folder' ? API.migration.downloadFolderUrl(path) : API.migration.downloadProjectUrl();
+    link.download = '';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   }
 
-  function _downloadFolder() {
-    let folder = '';
-    if (_selectedPath && _selectedPath.includes('/')) {
-      folder = _selectedPath.substring(0, _selectedPath.lastIndexOf('/'));
-    }
-    const url = API.migration.downloadFolderUrl(folder);
-    _triggerDownload(url);
-  }
-
-  function _downloadProject() {
-    const url = API.migration.downloadProjectUrl();
-    _triggerDownload(url);
-  }
-
-  function _triggerDownload(url) {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = '';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    Toast.show('Starting ZIP download…', 'info', 2000);
+  function _updateDownloadControls(ready = false) {
+    const selected = _files.some(f => f.generated_path === _selectedPath && ['new', 'modified'].includes(f.status));
+    const setDisabled = (id, disabled) => {
+      const button = document.getElementById(id);
+      if (button) button.disabled = disabled;
+    };
+    setDisabled('btn-download-project', !ready);
+    setDisabled('btn-download-file', !ready || !selected);
+    setDisabled('btn-download-folder', !ready || !selected || !_selectedPath.includes('/'));
   }
 
   // ---------------------------------------------------------------------------
@@ -120,15 +110,14 @@ const MigrationAgent = (() => {
     const section = document.getElementById('migration-gen-section');
     if (section) section.style.display = 'block';
 
-    const modeText = config.isLatestVersionMode ? `${plan.source_language} → Latest Version` : `${plan.source_language} → ${_targetName(config.targetLang)}`;
-    _setMeta(`Preparing migration: ${modeText} · scope: ${config.scope}`);
+    _setMeta(`Preparing migration: ${plan.source_language} → ${_targetName(config.targetLang)} · scope: ${config.scope}`);
     _setStatus('Starting AI Migration…', 'warning');
     _resetProgressPanel();
     _renderGenSteps({ step_logs: [], current_step: 'Preparing AI Context', status: 'generating' });
 
     try {
       await API.migration.generate(
-        config.scope, config.targetPath, config.sourceLang, config.targetLang, config.strategies, 40, config.sourceVer, config.targetVer
+        config.scope, config.targetPath, config.sourceLang, config.targetLang, config.strategies
       );
       _startPolling();
     } catch (err) {
@@ -153,6 +142,11 @@ const MigrationAgent = (() => {
     _selectedPath = null;
     _lastDetail = null;
     _started = false;
+    _updateDownloadControls();
+    const badge = document.getElementById('migration-zip-size-badge');
+    if (badge) badge.textContent = '';
+    const staging = document.getElementById('migration-staging-path-display');
+    if (staging) staging.textContent = '';
     const tree = document.getElementById('migration-gen-tree');
     if (tree) tree.innerHTML = '';
     const diff = document.getElementById('migration-diff-body');
@@ -218,21 +212,28 @@ const MigrationAgent = (() => {
     // Explorer — update live as files stream in.
     _files = data.files || [];
     _renderTree();
-    _updateDownloadInfo(data);
   }
 
   function _onCompleted(data) {
     const s = data.summary || {};
     _setStatus('Migration Completed', 'success');
-    const stagePart = data.staging_path ? ` · staged at ${data.staging_path}` : '';
+    const staging = document.getElementById('migration-staging-path-display');
+    if (staging) staging.textContent = data.staging_path ? 'Staged at: ' + data.staging_path : '';
+    const stagePart = '';
     _setMeta(
       `Done — ${s.new_files || 0} new, ${s.modified_files || 0} modified, ` +
       `${s.skipped_files || 0} skipped, ${s.failed_files || 0} failed` +
       ` · provider: ${data.provider || 'offline'}${stagePart}`
     );
     Toast.show('AI Migration generation completed ✓', 'success');
-
-    _updateDownloadInfo(data);
+    const ready = _files.some(f => ['new', 'modified'].includes(f.status));
+    _updateDownloadControls(ready);
+    if (ready) {
+      API.migration.downloadInfo().then(info => {
+        const badge = document.getElementById('migration-zip-size-badge');
+        if (badge && info.success) badge.textContent = 'ZIP: ' + info.formatted_zip_size + ' · ' + info.file_count + ' files';
+      }).catch(() => {});
+    }
 
     // Auto-select the first generated (new/modified) file for comparison.
     const first = _files.find(f => f.status === 'new' || f.status === 'modified');
@@ -240,22 +241,6 @@ const MigrationAgent = (() => {
 
     // Phase 4: reveal the validation workspace now that code exists.
     if (typeof MigrationValidation !== 'undefined') MigrationValidation.onGenerationComplete(data);
-  }
-
-  async function _updateDownloadInfo(data) {
-    const displayEl = document.getElementById('migration-staging-path-display');
-    const badgeEl = document.getElementById('migration-zip-size-badge');
-    if (displayEl && data && data.staging_path) {
-      displayEl.textContent = data.staging_path;
-    }
-    try {
-      const info = await API.migration.downloadInfo('project');
-      if (info && info.success && badgeEl) {
-        badgeEl.textContent = `ZIP: ${info.formatted_zip_size} (${info.file_count} files)`;
-      }
-    } catch (e) {
-      // ignore non-critical errors during polling
-    }
   }
 
   // ---------------------------------------------------------------------------
@@ -406,6 +391,7 @@ const MigrationAgent = (() => {
 
   async function _selectFile(path) {
     _selectedPath = path;
+    _updateDownloadControls(true);
     _renderTree();  // refresh selection highlight
 
     const title = document.getElementById('migration-diff-title');

@@ -35,31 +35,31 @@ const Editor = (() => {
         { token: 'operator',  foreground: 'd4d4d4' },
       ],
       colors: {
-        'editor.background':           '#12121e',
-        'editor.foreground':           '#e2e8f0',
-        'editorLineNumber.foreground': '#4a4a6a',
-        'editorLineNumber.activeForeground': '#7c3aed',
-        'editor.selectionBackground':  '#7c3aed40',
-        'editor.inactiveSelectionBackground': '#7c3aed20',
-        'editorCursor.foreground':     '#7c3aed',
-        'editorCursor.background':     '#12121e',
-        'editor.lineHighlightBackground': '#1e1e35',
-        'editorGutter.background':     '#12121e',
-        'editorWidget.background':     '#1a1a2e',
-        'editorWidget.border':         '#2a2a4a',
-        'input.background':            '#12121e',
-        'input.border':                '#2a2a4a',
-        'focusBorder':                 '#7c3aed',
+        'editor.background':           '#111b2b',
+        'editor.foreground':           '#e5ebf7',
+        'editorLineNumber.foreground': '#5b6b85',
+        'editorLineNumber.activeForeground': '#3155ad',
+        'editor.selectionBackground':  '#3155ad40',
+        'editor.inactiveSelectionBackground': '#3155ad20',
+        'editorCursor.foreground':     '#3155ad',
+        'editorCursor.background':     '#111b2b',
+        'editor.lineHighlightBackground': '#19263a',
+        'editorGutter.background':     '#111b2b',
+        'editorWidget.background':     '#0d1421',
+        'editorWidget.border':         '#233148',
+        'input.background':            '#111b2b',
+        'input.border':                '#233148',
+        'focusBorder':                 '#3155ad',
         'scrollbar.shadow':            '#00000000',
-        'scrollbarSlider.background':  '#38386080',
-        'scrollbarSlider.hoverBackground': '#4c4c8080',
-        'scrollbarSlider.activeBackground': '#7c3aed80',
-        'minimap.background':          '#0d0d14',
-        'editorOverviewRuler.border':  '#2a2a4a',
-        'dropdown.background':         '#1a1a2e',
-        'dropdown.border':             '#2a2a4a',
-        'list.hoverBackground':        '#1e1e35',
-        'list.activeSelectionBackground': '#7c3aed40',
+        'scrollbarSlider.background':  '#27375080',
+        'scrollbarSlider.hoverBackground': '#40557480',
+        'scrollbarSlider.activeBackground': '#3155ad80',
+        'minimap.background':          '#0c1320',
+        'editorOverviewRuler.border':  '#233148',
+        'dropdown.background':         '#0d1421',
+        'dropdown.border':             '#233148',
+        'list.hoverBackground':        '#19263a',
+        'list.activeSelectionBackground': '#3155ad40',
       },
     });
 
@@ -133,6 +133,11 @@ const Editor = (() => {
     EventBus.on('file:renamed',      ({ oldPath, newPath }) => _renameModel(oldPath, newPath));
     EventBus.on('editor:showWelcome', _showWelcome);
     EventBus.on('project:closed',    _closeAll);
+    EventBus.on('project:opened', ({ projectPath }) => {
+      if (Object.values(_models).some(model => model._projectRoot && model._projectRoot !== projectPath)) {
+        _closeAll();
+      }
+    });
 
     // Restore tabs from state
     EventBus.on('workspace:restore', _restoreTabs);
@@ -154,6 +159,7 @@ const Editor = (() => {
 
       // Store original content for dirty tracking
       model._originalContent = content || '';
+      model._projectRoot = WorkspaceState.get().projectPath;
       _models[path] = model;
     }
 
@@ -175,6 +181,8 @@ const Editor = (() => {
   }
 
   function _closeModel(path) {
+    clearTimeout(_saveTimers[path]);
+    delete _saveTimers[path];
     const model = _models[path];
     if (model) {
       model.dispose();
@@ -196,6 +204,7 @@ const Editor = (() => {
       _monaco.Uri.parse(`file:///${newPath}`)
     );
     newModel._originalContent = model._originalContent;
+    newModel._projectRoot = model._projectRoot;
     _models[newPath] = newModel;
     model.dispose();
 
@@ -231,7 +240,7 @@ const Editor = (() => {
 
     try {
       const content = model.getValue();
-      await API.fs.writeFile(path, content);
+      await API.fs.writeFile(path, content, model._projectRoot);
       model._originalContent = content;
       EventBus.emit('file:saved', { path });
       Toast.show('Saved', 'success');
@@ -273,21 +282,12 @@ const Editor = (() => {
   async function _restoreTabs({ state }) {
     if (!state.openTabs?.length) { _showWelcome(); return; }
 
-    const deadTabs = [];
     for (const tab of state.openTabs) {
       try {
         const data = await API.fs.readFile(tab.path);
-        if (data && data.content !== undefined) {
-          _onFileOpen({ path: data.path, name: tab.name, language: data.language, content: data.content });
-        } else {
-          deadTabs.push(tab.path);
-        }
-      } catch {
-        deadTabs.push(tab.path);
-      }
+        _onFileOpen({ path: data.path, name: tab.name, language: data.language, content: data.content });
+      } catch { /* file may have been deleted */ }
     }
-
-    deadTabs.forEach(path => WorkspaceState.removeTab(path));
 
     if (state.activeTab && _models[state.activeTab]) {
       _activateModel(state.activeTab);

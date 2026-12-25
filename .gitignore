@@ -1,43 +1,43 @@
-# Virtual environment
-venv/
-.venv/
-env/
-
-# IDE / Agent directories
-.claude/
-.gemini/
-
-# Temporary helper script
-powershell.bat
-
-# Python build/cache files
+# Python
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
+*.py[cod]
+*$py.class
+*.so
 .Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
+venv/
+env/
+.venv/
+ENV/
 *.egg-info/
-.installed.cfg
-*.egg
+.eggs/
+dist/
+build/
 
-# Node/JS dependencies (just in case)
-node_modules/
-dist-ssr/
+# Environment / secrets
+.env
+.env.*
 *.local
 
-# OS files
+# Logs
+*.log
+
+# OS / editor
 .DS_Store
 Thumbs.db
+.idea/
+.vscode/
+
+# Node (frontend tooling, if any)
+node_modules/
+
+.venv-ui/
+
+.ui-deps/
+.claude/
+.pytest_cache/
+.ruff_cache/
+.npmrc
+.pypirc
+*.pem
+*.key
+

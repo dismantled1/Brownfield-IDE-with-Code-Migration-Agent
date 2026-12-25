@@ -21,6 +21,7 @@ import hashlib
 import logging
 import subprocess
 import uuid
+import tempfile
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Tuple
@@ -30,11 +31,7 @@ from backend.services.validation_service import validation_service
 
 logger = logging.getLogger(__name__)
 
-import platform
-if platform.system() == "Windows":
-    _STATE_ROOT = Path.home() / ".brownfield-ide"
-else:
-    _STATE_ROOT = Path("/tmp/.brownfield-ide")
+_STATE_ROOT = Path.home() / ".brownfield-ide"
 _HISTORY_DIR = _STATE_ROOT / "history"
 _BACKUP_ROOT = _STATE_ROOT / "backups"
 MAX_HISTORY = 100
@@ -58,6 +55,8 @@ class SourceUpdateEngine:
         bundle = agent_service.get_result(plan_id)
         if not bundle:
             raise KeyError(f"No proposed-change bundle for plan_id: {plan_id}")
+        if bundle.get("project_path") != self.project_path:
+            return self._blocked("This plan belongs to a different workspace. Generate it again here.")
 
         # --- Approval verification -------------------------------------
         report = validation_service.get_report(plan_id)
@@ -96,7 +95,13 @@ class SourceUpdateEngine:
             self._verify_applied(root, patches)
         except Exception as exc:
             logger.error(f"Apply failed, rolling back: {exc}", exc_info=True)
-            self._reverse_changes(root, backup_dir, completed)
+            try:
+                self._reverse_changes(root, backup_dir, completed)
+            except Exception as rollback_error:
+                logger.exception("Automatic rollback failed")
+                return {"status": "ROLLBACK_FAILED", "operation_id": operation_id,
+                        "error": str(rollback_error), "backup_dir": str(backup_dir),
+                        "message": "Rollback was incomplete. Preserve the backup and review the affected files."}
             return {
                 "status": "ROLLED_BACK",
                 "plan_id": plan_id,
@@ -124,6 +129,8 @@ class SourceUpdateEngine:
                     "additions": p.get("additions", 0),
                     "removals": p.get("removals", 0),
                     "diff": p.get("diff", ""),
+                    "result_hash": self._file_hash(root / (p.get("new_path") if p["change_type"] == "rename" else p["path"]))
+                    if p["change_type"] != "delete" else None,
                 }
                 for p in patches
             ],
@@ -181,6 +188,26 @@ class SourceUpdateEngine:
         root = Path(self.project_path)
         backup_dir = Path(op["backup_dir"])
         try:
+            backup_dir.resolve().relative_to(_BACKUP_ROOT.resolve())
+            for change in op["changes"]:
+                full = (root / change["path"]).resolve()
+                self._ensure_inside(root, full)
+                kind = change["change_type"]
+                if kind == "delete":
+                    if full.exists():
+                        raise ValueError(f"{change['path']} was recreated after application.")
+                else:
+                    result = (root / change["new_path"]).resolve() if kind == "rename" else full
+                    self._ensure_inside(root, result)
+                    if kind == "rename" and full.exists():
+                        raise ValueError(f"{change['path']} was recreated after application.")
+                    if not change.get("result_hash") or self._file_hash(result) != change["result_hash"]:
+                        raise ValueError(f"{result.name} changed after application; undo was stopped.")
+                if kind in ("modify", "delete", "rename"):
+                    backup = (backup_dir / change["path"]).resolve()
+                    self._ensure_inside(backup_dir, backup)
+                    if not backup.is_file():
+                        raise ValueError(f"Missing backup for {change['path']}.")
             self._reverse_changes(root, backup_dir, op["changes"])
         except Exception as exc:
             logger.error(f"Undo failed: {exc}", exc_info=True)
@@ -273,6 +300,7 @@ class SourceUpdateEngine:
             ctype = p["change_type"]
             rel = p["path"]
             full = (root / rel).resolve()
+            self._ensure_inside(root, full)
             if ctype in ("modify", "delete"):
                 self._restore(backup_dir, rel, full)
             elif ctype == "create":
@@ -280,6 +308,7 @@ class SourceUpdateEngine:
                     full.unlink()
             elif ctype == "rename":
                 new_full = (root / p["new_path"]).resolve()
+                self._ensure_inside(root, new_full)
                 if new_full.exists():
                     full.parent.mkdir(parents=True, exist_ok=True)
                     os.replace(new_full, full)
@@ -289,6 +318,16 @@ class SourceUpdateEngine:
         for p in patches:
             ctype = p["change_type"]
             full = (root / p["path"]).resolve()
+            try:
+                self._ensure_inside(root, full)
+                if ctype == "rename":
+                    destination = (root / p["new_path"]).resolve()
+                    self._ensure_inside(root, destination)
+                    if destination.exists():
+                        problems.append(f"{p['new_path']} already exists.")
+            except (ValueError, KeyError):
+                problems.append(f"Invalid path: {p['path']}")
+                continue
             if ctype == "modify":
                 if not full.exists():
                     problems.append(f"{p['path']} no longer exists.")
@@ -300,9 +339,15 @@ class SourceUpdateEngine:
             elif ctype == "delete":
                 if not full.exists():
                     problems.append(f"{p['path']} no longer exists.")
+                elif "before" in p and self._read(full) != p["before"]:
+                    problems.append(f"{p['path']} changed since validation.")
             elif ctype == "rename":
                 if not full.exists():
                     problems.append(f"{p['path']} no longer exists.")
+                elif "before" in p and self._read(full) != p["before"]:
+                    problems.append(f"{p['path']} changed since validation.")
+            else:
+                problems.append(f"Unknown change type: {ctype}")
         return problems
 
     def _verify_applied(self, root: Path, patches: List[Dict[str, Any]]) -> None:
@@ -317,6 +362,11 @@ class SourceUpdateEngine:
             elif ctype == "delete":
                 if full.exists():
                     raise IOError(f"{p['path']} was not deleted.")
+            elif ctype == "rename":
+                destination = (root / p["new_path"]).resolve()
+                self._ensure_inside(root, destination)
+                if full.exists() or not destination.is_file():
+                    raise IOError(f"{p['path']} was not renamed.")
 
     # ------------------------------------------------------------------
     # Git integration (optional, never required)
@@ -355,8 +405,10 @@ class SourceUpdateEngine:
             return {"committed": False, "reason": "not a git repository"}
         try:
             for f in files:
-                self._git(str(root), "add", "--", f)
-            res = self._git(str(root), "commit", "-m", f"[Brownfield Agent] {message}")
+                added = self._git(str(root), "add", "--", f)
+                if added is None or added.returncode != 0:
+                    return {"committed": False, "reason": f"Could not stage {f}."}
+            res = self._git(str(root), "commit", "--only", "-m", f"[Brownfield Agent] {message}", "--", *files)
             ok = res is not None and res.returncode == 0
             return {"committed": ok, "branch": status.get("branch"),
                     "output": ((res.stdout or "") + (res.stderr or "")).strip()[-400:] if res else ""}
@@ -385,9 +437,17 @@ class SourceUpdateEngine:
     @staticmethod
     def _atomic_write(full: Path, content: str) -> None:
         full.parent.mkdir(parents=True, exist_ok=True)
-        tmp = full.with_name(full.name + ".brownfield-tmp")
-        tmp.write_text(content, encoding="utf-8")
-        os.replace(tmp, full)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=full.parent, delete=False) as handle:
+            tmp = Path(handle.name)
+            handle.write(content)
+        try:
+            os.replace(tmp, full)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    @staticmethod
+    def _file_hash(path: Path) -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
 
     @staticmethod
     def _read(full: Path) -> str:
@@ -396,19 +456,22 @@ class SourceUpdateEngine:
         except Exception:
             return ""
 
-    @staticmethod
-    def _backup(full: Path, backup_dir: Path, rel: str) -> None:
+    @classmethod
+    def _backup(cls, full: Path, backup_dir: Path, rel: str) -> None:
         if full.exists():
-            dest = backup_dir / rel
+            dest = (backup_dir / rel).resolve()
+            cls._ensure_inside(backup_dir, dest)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(full, dest)
 
-    @staticmethod
-    def _restore(backup_dir: Path, rel: str, full: Path) -> None:
-        src = backup_dir / rel
-        if src.exists():
-            full.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, full)
+    @classmethod
+    def _restore(cls, backup_dir: Path, rel: str, full: Path) -> None:
+        src = (backup_dir / rel).resolve()
+        cls._ensure_inside(backup_dir, src)
+        if not src.is_file():
+            raise FileNotFoundError(f"Missing backup for {rel}")
+        full.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, full)
 
     @staticmethod
     def _affected_paths(changes: List[Dict[str, Any]]) -> List[str]:

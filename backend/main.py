@@ -16,6 +16,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -26,6 +27,7 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
+
 
 # ---------------------------------------------------------------------------
 # App
@@ -43,13 +45,19 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
 )
 
+@app.on_event("shutdown")
+def close_terminal_sessions():
+    from backend.services.terminal_service import terminal_manager
+    terminal_manager.close_all()
+
 # ---------------------------------------------------------------------------
 # Middleware
 # ---------------------------------------------------------------------------
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[],
+    allow_origin_regex=r"https?://(?:localhost|127\.0\.0\.1)(?::\d+)?",
     # NOTE: wildcard origins are incompatible with credentialed requests
     # (browsers reject "*" + credentials). The frontend is served same-origin
     # and sends no credentials, so this stays False.
@@ -57,6 +65,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
 
 # ---------------------------------------------------------------------------
 # API Routers
@@ -111,7 +120,7 @@ if _FRONTEND_DIR.exists():
     # Serve index.html for the root
     @app.get("/", include_in_schema=False)
     async def serve_index():
-        return FileResponse(str(_FRONTEND_DIR / "index.html"))
+        return FileResponse(str(_FRONTEND_DIR / "index.html"), headers={"Cache-Control": "no-cache"})
 
     # Mount everything else as static files
     app.mount("/", StaticFiles(directory=str(_FRONTEND_DIR)), name="frontend")
@@ -141,8 +150,6 @@ if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
         "backend.main:app",
-        host="0.0.0.0",
-        port=8000,
-        reload=True,
-        reload_excludes=["frontend/*"],
+        host="127.0.0.1",
+        port=8766,
     )

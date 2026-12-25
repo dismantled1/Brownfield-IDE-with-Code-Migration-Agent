@@ -40,6 +40,11 @@ const WorkspaceState = (() => {
     get()            { return _state; },
 
     setProject(path, name) {
+      if (_state.projectPath && _state.projectPath !== path) {
+        _state.openTabs = [];
+        _state.activeTab = null;
+        _state.expandedFolders = [];
+      }
       _state.projectPath = path;
       _state.projectName = name;
       save(_state);

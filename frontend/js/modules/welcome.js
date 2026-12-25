@@ -13,9 +13,16 @@ const WelcomeScreen = (() => {
   function _bindButtons() {
     document.getElementById('btn-open-folder').addEventListener('click', showOpenFolderDialog);
     document.getElementById('btn-open-zip').addEventListener('click', showOpenZipDialog);
-    document.getElementById('btn-open-demo')?.addEventListener('click', () => {
-      _openProject('.');
-    });
+    document.getElementById('btn-open-demo').addEventListener('click', () => _openProject(null));
+    for (const id of ['btn-open-folder', 'btn-open-zip', 'btn-open-demo']) {
+      const button = document.getElementById(id);
+      button.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          button.click();
+        }
+      });
+    }
   }
 
   async function _loadRecents() {
@@ -37,14 +44,14 @@ const WelcomeScreen = (() => {
     }
 
     list.innerHTML = _recentProjects.map(p => `
-      <div class="recent-project-item" data-path="${Helpers.escapeHtml(p.path)}" id="recent-${btoa(p.path).replace(/=/g,'')}">
+      <div class="recent-project-item" role="button" tabindex="0" data-path="${Helpers.escapeHtml(p.path)}">
         <div class="recent-icon">${Icons.getUI('folder')}</div>
         <div class="recent-info">
           <div class="recent-name">${Helpers.escapeHtml(p.name)}</div>
           <div class="recent-path" title="${Helpers.escapeHtml(p.path)}">${Helpers.escapeHtml(Helpers.truncateMid(p.path, 45))}</div>
         </div>
         <span class="recent-time">${Helpers.timeAgo(p.opened_at)}</span>
-        <button class="recent-remove" title="Remove from recents" data-path="${Helpers.escapeHtml(p.path)}">
+        <button class="recent-remove" title="Remove from recents" aria-label="Remove from recents" data-path="${Helpers.escapeHtml(p.path)}">
           ${Icons.getUI('x')}
         </button>
       </div>
@@ -52,6 +59,12 @@ const WelcomeScreen = (() => {
 
     // Click to open
     list.querySelectorAll('.recent-project-item').forEach(el => {
+      el.addEventListener('keydown', e => {
+        if (e.target === el && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          el.click();
+        }
+      });
       el.addEventListener('click', e => {
         if (e.target.closest('.recent-remove')) return;
         const path = el.dataset.path;
@@ -106,7 +119,7 @@ const WelcomeScreen = (() => {
   async function _openProject(path) {
     _setLoading(true, 'Opening project…');
     try {
-      const result = await API.workspace.open(path);
+      const result = path === null ? await API.workspace.openDemo() : await API.workspace.open(path);
       EventBus.emit('project:opened', {
         projectName: result.project_name,
         projectPath: result.project_path,

@@ -7,7 +7,8 @@ import urllib.request
 import urllib.error
 from pathlib import Path
 from typing import Dict, Any, List, Optional
-from backend.services.analysis_service import analysis_manager
+from backend.services.analysis_service import analysis_manager, HIDDEN_DIRS
+from backend.services.parsers.manager import ParserManager
 
 logger = logging.getLogger(__name__)
 
@@ -28,30 +29,50 @@ class SearchService:
         self.apis: List[Dict[str, Any]] = []
         self.project_path = ""
         self._indexed = False
+        self.files: Dict[str, Dict[str, Any]] = {}
+        self.relationships: Dict[str, Any] = {}
+        self._analysis_stamp = None
 
     def ensure_indexed(self, project_root: str, force: bool = False) -> None:
-        """Build search index if not already indexed for this project path."""
         resolved = str(Path(project_root).resolve())
-        if not force and self._indexed and self.project_path == resolved:
-            return
-        self.build_index(resolved)
+        stamp = (analysis_manager.project_path, analysis_manager.analyzed_at, analysis_manager.status)
+        if force or not self._indexed or self.project_path != resolved or self._analysis_stamp != stamp:
+            self.build_index(resolved)
 
     def build_index(self, project_root: str) -> None:
         """Trigger API discovery and load metadata from analysis manager."""
-        resolved = str(Path(project_root).resolve())
-        self.project_path = resolved
+        self.project_path = str(Path(project_root).resolve())
         self.apis = []
         
-        # Ensure files are loaded in analysis manager
-        if not analysis_manager.files:
-            cache_path = analysis_manager._get_cache_path(self.project_path)
-            cache_data = analysis_manager._load_cache(cache_path)
-            if cache_data:
-                analysis_manager.project_path = cache_data.get("project_path", "")
-                analysis_manager.files = cache_data.get("files", {})
-                analysis_manager.modules = cache_data.get("modules", {})
-                analysis_manager.relationships = cache_data.get("relationships", {})
-                analysis_manager.stats = cache_data.get("stats", {})
+        self._analysis_stamp = (analysis_manager.project_path, analysis_manager.analyzed_at, analysis_manager.status)
+        if analysis_manager.project_path == self.project_path and analysis_manager.status == "completed":
+            self.files = dict(analysis_manager.files)
+            self.relationships = dict(analysis_manager.relationships)
+        else:
+            self.files = {}
+            self.relationships = {"imports": {}}
+            root = Path(self.project_path)
+            for folder, dirs, names in os.walk(root, followlinks=False):
+                dirs[:] = [d for d in dirs if d not in HIDDEN_DIRS and not (Path(folder) / d).is_symlink()]
+                for name in names:
+                    file = Path(folder) / name
+                    if file.is_symlink() or not ParserManager.supports(str(file)):
+                        continue
+                    try:
+                        rel = file.relative_to(root).as_posix()
+                        content = file.read_text(encoding="utf-8", errors="replace")
+                        parser = ParserManager.get_parser(str(file))
+                        parsed = parser.parse(content, rel) if parser else {}
+                        self.files[rel] = {**parsed, "path": rel,
+                                           "summary": analysis_manager._extract_file_summary(content, parsed)}
+                    except (OSError, ValueError):
+                        continue
+            paths = list(self.files)
+            for rel, data in self.files.items():
+                self.relationships["imports"][rel] = [
+                    resolved for imp in data.get("imports", [])
+                    if (resolved := analysis_manager._resolve_import(imp.get("source", ""), rel, paths))
+                ]
         
         # Extract endpoints from project files
         self._extract_endpoints(self.project_path)
@@ -88,7 +109,7 @@ class SearchService:
         symbol_clean = symbol.strip().lower()
 
         # Check if symbol matches a file path
-        all_rel_paths = list(analysis_manager.files.keys())
+        all_rel_paths = list(self.files.keys())
         matched_file = None
         for path in all_rel_paths:
             if symbol_clean in path.lower():
@@ -97,7 +118,7 @@ class SearchService:
 
         if matched_file:
             # Outgoing references (files this file imports)
-            deps = analysis_manager.relationships.get("imports", {}).get(matched_file, [])
+            deps = self.relationships.get("imports", {}).get(matched_file, [])
             for dep in deps:
                 outgoing.append({
                     "name": dep,
@@ -108,7 +129,7 @@ class SearchService:
                 })
             
             # Incoming references (files importing this file)
-            for path, imports in analysis_manager.relationships.get("imports", {}).items():
+            for path, imports in self.relationships.get("imports", {}).items():
                 if matched_file in imports:
                     incoming.append({
                         "name": path,
@@ -120,7 +141,7 @@ class SearchService:
         else:
             # Symbol is a Class or Function name
             # Incoming references: scan occurrences in file contents
-            for path, file_data in analysis_manager.files.items():
+            for path, file_data in self.files.items():
                 # Read file contents and search symbol
                 full_path = Path(self.project_path) / path
                 if full_path.exists():
@@ -154,7 +175,7 @@ class SearchService:
                         pass
 
             # Outgoing references (e.g. if symbol is a class, bases classes)
-            for path, file_data in analysis_manager.files.items():
+            for path, file_data in self.files.items():
                 for cls in file_data.get("classes", []):
                     if cls["name"] == symbol:
                         for base in cls.get("bases", []):
@@ -178,7 +199,7 @@ class SearchService:
 
     def _extract_endpoints(self, project_root: str) -> None:
         """Scan file contents of all code assets for API endpoint patterns."""
-        for path, file_data in analysis_manager.files.items():
+        for path, file_data in self.files.items():
             full_path = Path(project_root) / path
             if not full_path.exists():
                 continue
@@ -320,7 +341,7 @@ class SearchService:
                 })
 
         # 2. Search Files
-        for path, file_data in analysis_manager.files.items():
+        for path, file_data in self.files.items():
             filename = path.split("/")[-1]
             score = self._compute_score(terms, filename, file_data.get("summary", ""), path)
             if score > 0:

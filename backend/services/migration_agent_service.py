@@ -18,18 +18,20 @@ back to a deterministic offline translator so the workflow always completes and
 the staging workspace / diff view remain populated.
 """
 
+from __future__ import annotations
+
 import os
 import re
 import time
 import uuid
-import io
-import zipfile
-import ast
 import shutil
 import difflib
 import logging
 import asyncio
-from pathlib import Path
+import io
+import zipfile
+import ast
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Dict, Any, List, Optional, Tuple
 
 from backend.models.schemas import (
@@ -48,11 +50,7 @@ logger = logging.getLogger(__name__)
 
 # Where generated code is staged. This is OUTSIDE the user's project so the
 # original project is guaranteed to remain untouched.
-import platform
-if platform.system() == "Windows":
-    _STAGING_ROOT = Path.home() / ".brownfield-ide" / "migrations"
-else:
-    _STAGING_ROOT = Path("/tmp/.brownfield-ide/migrations")
+_STAGING_ROOT = Path.home() / ".brownfield-ide" / "migrations"
 
 # Keep prompts bounded so we don't blow past provider context windows.
 MAX_SOURCE_CHARS = 12000
@@ -154,8 +152,6 @@ class MigrationAgentService:
         self.provider_key: Optional[str] = None
         self.source_language: Optional[str] = None
         self.target_language: Optional[str] = None
-        self.source_version: Optional[str] = None
-        self.target_version: Optional[str] = None
         self.scope: Optional[str] = None
 
         # generated_path -> GeneratedFile (full detail, kept in memory)
@@ -190,8 +186,6 @@ class MigrationAgentService:
             provider=self.provider_key,
             source_language=self.source_language,
             target_language=self.target_language,
-            source_version=self.source_version,
-            target_version=self.target_version,
             scope=self.scope,
             summary=self._build_summary(),
             files=[self._to_meta(self._files[p]) for p in self._order],
@@ -203,117 +197,53 @@ class MigrationAgentService:
         norm = (generated_path or "").replace("\\", "/").strip("/")
         return self._files.get(norm)
 
+    def download_zip(self, scope: str = "project", path: Optional[str] = None) -> Tuple[bytes, str, int]:
+        """Archive only generated output belonging to the current session."""
+        if not self.session_id:
+            raise MigrationAgentError("No generated migration is available.")
+        if scope not in ("project", "folder", "file"):
+            raise MigrationAgentError("Unknown download scope.")
+        selected = (path or "").replace("\\", "/").rstrip("/")
+        if scope != "project":
+            parsed = PurePosixPath(selected)
+            if (not selected or parsed.is_absolute() or PureWindowsPath(selected).drive
+                    or ".." in parsed.parts or any(ord(c) < 32 for c in selected)):
+                raise MigrationAgentError("Select a valid generated path.")
+        files = []
+        for generated in self.all_generated_files():
+            name = generated.generated_path.replace("\\", "/")
+            parsed = PurePosixPath(name)
+            if (generated.status not in ("new", "modified") or parsed.is_absolute()
+                    or PureWindowsPath(name).drive or ".." in parsed.parts
+                    or any(ord(c) < 32 for c in name) or not name):
+                continue
+            if scope == "file" and name != selected:
+                continue
+            if scope == "folder" and not name.startswith(selected + "/"):
+                continue
+            files.append((name, generated.generated_content))
+        if not files:
+            raise MigrationAgentError("No generated files match this selection.")
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, content in files:
+                archive.writestr(name, content)
+        data = buffer.getvalue()
+        return data, f"migration_{scope}_{self.session_id}.zip", len(files)
+
+    def download_info(self, scope: str = "project", path: Optional[str] = None) -> Dict[str, Any]:
+        data, filename, count = self.download_zip(scope, path)
+        size = len(data)
+        return {"success": True, "filename": filename, "file_count": count,
+                "zip_size_bytes": size, "formatted_zip_size": f"{size / 1024:.1f} KB"}
+
     def all_generated_files(self) -> List[GeneratedFile]:
-        """Return all generated files in generation order (read-only accessor)."""
+        """Return all generated files in generation order (read-only accessor).
+
+        Used by downstream phases (e.g. Phase 4 validation) so they don't reach
+        into private state.
+        """
         return [self._files[p] for p in self._order]
-
-    def get_project_zip(self) -> Tuple[bytes, str, int]:
-        """Generate a ZIP archive in memory containing all generated files in staging."""
-        if not self.staging_path or not os.path.exists(self.staging_path):
-            raise MigrationAgentError("No generated migration workspace available for download.")
-
-        staging = Path(self.staging_path)
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-            for root, _, files in os.walk(staging):
-                for file in files:
-                    full_p = Path(root) / file
-                    rel_p = full_p.relative_to(staging)
-                    zf.write(full_p, arcname=str(rel_p).replace("\\", "/"))
-
-        zip_bytes = buffer.getvalue()
-        filename = f"migrated_project_{self.session_id or 'output'}.zip"
-        return zip_bytes, filename, len(zip_bytes)
-
-    def get_folder_zip(self, folder_path: str) -> Tuple[bytes, str, int]:
-        """Generate a ZIP archive of a specific folder in the staging workspace."""
-        if not self.staging_path or not os.path.exists(self.staging_path):
-            raise MigrationAgentError("No generated migration workspace available for download.")
-
-        staging = Path(self.staging_path)
-        norm_dir = (folder_path or "").replace("\\", "/").strip("/")
-        target_dir = (staging / norm_dir).resolve() if norm_dir else staging
-        if not target_dir.exists() or not target_dir.is_dir():
-            target_dir = staging
-
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-            for root, _, files in os.walk(target_dir):
-                for file in files:
-                    full_p = Path(root) / file
-                    rel_p = full_p.relative_to(target_dir)
-                    zf.write(full_p, arcname=str(rel_p).replace("\\", "/"))
-
-        zip_bytes = buffer.getvalue()
-        folder_name = Path(norm_dir).name if norm_dir else "project"
-        filename = f"migrated_{folder_name}_{self.session_id or 'output'}.zip"
-        return zip_bytes, filename, len(zip_bytes)
-
-    def get_file_zip(self, file_path: str) -> Tuple[bytes, str, int]:
-        """Generate a ZIP archive containing a single generated file."""
-        norm_path = (file_path or "").replace("\\", "/").strip("/")
-        gf = self.get_file(norm_path)
-        if not gf:
-            # try finding by generated_path matching
-            gf = next((f for f in self._files.values() if f.generated_path.endswith(norm_path) or norm_path.endswith(f.generated_path)), None)
-
-        if not gf or not self.staging_path:
-            raise MigrationAgentError(f"Generated file not found: {file_path}")
-
-        full_p = Path(self.staging_path) / gf.generated_path
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-            if full_p.exists():
-                zf.write(full_p, arcname=gf.generated_path)
-            else:
-                zf.writestr(gf.generated_path, gf.generated_content)
-
-        zip_bytes = buffer.getvalue()
-        filename_base = Path(gf.generated_path).stem
-        filename = f"migrated_{filename_base}_{self.session_id or 'file'}.zip"
-        return zip_bytes, filename, len(zip_bytes)
-
-    def get_download_info(self, download_type: str = "project", path: Optional[str] = None) -> Dict[str, Any]:
-        """Compute file count, total uncompressed size, and ZIP size for previewing in UI."""
-        if not self.staging_path or not os.path.exists(self.staging_path):
-            return {
-                "success": False,
-                "message": "No generated migration available.",
-                "file_count": 0,
-                "total_bytes": 0,
-                "zip_size_bytes": 0,
-                "formatted_zip_size": "0 KB",
-                "staging_path": self.staging_path,
-            }
-
-        try:
-            if download_type == "file" and path:
-                b, fn, sz = self.get_file_zip(path)
-                cnt = 1
-            elif download_type == "folder" and path:
-                b, fn, sz = self.get_folder_zip(path)
-                cnt = sum(1 for p in self._files if p.startswith(path)) or len(self._files)
-            else:
-                b, fn, sz = self.get_project_zip()
-                cnt = len(self._files)
-
-            fmt_size = f"{sz / 1024:.1f} KB" if sz < 1024 * 1024 else f"{sz / (1024 * 1024):.2f} MB"
-            return {
-                "success": True,
-                "type": download_type,
-                "path": path,
-                "filename": fn,
-                "file_count": cnt,
-                "zip_size_bytes": sz,
-                "formatted_zip_size": fmt_size,
-                "staging_path": self.staging_path,
-            }
-        except Exception as exc:
-            return {
-                "success": False,
-                "error": str(exc),
-                "staging_path": self.staging_path,
-            }
 
     def get_handoff(self) -> Optional[Dict[str, Any]]:
         return self._handoff
@@ -562,7 +492,7 @@ class MigrationAgentService:
                 prompt, system = self._build_prompt(plan, req, rel_path, component_type, source_for_prompt)
                 result = await asyncio.to_thread(provider.generate, prompt, system=system)
                 if result.ok and result.text and result.text.strip():
-                    generated = self._strip_fences(result.text)
+                    generated = self._verify_and_autofix_syntax(result.text, gen_lang)
                 else:
                     error = result.error or "empty response"
             except Exception as exc:  # noqa: BLE001
@@ -678,25 +608,14 @@ class MigrationAgentService:
         self, plan: MigrationPlan, req: MigrationGenerateRequest,
         rel_path: str, component_type: str, source: str,
     ) -> Tuple[str, str]:
-        target_lang_str = req.target_language or req.target_lang or "java"
-        target_display = self._target_display(target_lang_str)
+        target_display = self._target_display(req.target_lang)
         strategies = ", ".join(req.strategies) if req.strategies else "preserve architecture, structure & naming"
         deps = ", ".join(plan.external_dependencies[:15]) or "none detected"
         dbs = ", ".join(plan.database_connections) or "none detected"
 
-        src_v = req.source_version or (plan.source_version if plan else None)
-        tgt_v = req.target_version or (plan.target_version if plan else None)
-        ver_prompt = ""
-        if src_v or tgt_v:
-            ver_prompt = (
-                f"\n- LANGUAGE VERSION TARGET: Upgrade from {plan.source_language} ({src_v or 'legacy'}) "
-                f"to {target_display} ({tgt_v or 'latest'}). Modernize syntax, language idioms, APIs, and project structure "
-                f"to conform with {target_display} {tgt_v or 'latest'} standards while preserving all business logic."
-            )
-
         system = (
             "You are an expert software migration engineer. You translate source "
-            "code from one language/framework/version to another while preserving behavior, "
+            "code from one language/framework to another while preserving behavior, "
             "architecture, folder structure, naming conventions, layer "
             "relationships, configuration structure and business logic. "
             "Output ONLY the complete translated file content. Do NOT include "
@@ -715,7 +634,7 @@ class MigrationAgentService:
             f"REQUIREMENTS:\n"
             f"- Preserve the original architecture, folder/module structure and naming.\n"
             f"- Keep the same public behavior and business logic.\n"
-            f"- Produce idiomatic, compilable {target_display} for a '{component_type}' component.{ver_prompt}\n\n"
+            f"- Produce idiomatic, compilable {target_display} for a '{component_type}' component.\n\n"
             f"Original file path: {rel_path}\n\n"
             f"--- ORIGINAL {plan.source_language.upper()} CODE ---\n"
             f"{source}\n"
@@ -732,17 +651,13 @@ class MigrationAgentService:
         self, original: str, plan: MigrationPlan, req: MigrationGenerateRequest,
         rel_path: str, component_type: str,
     ) -> str:
-        target = (req.target_language or req.target_lang or "java").lower()
-        target_display = self._target_display(target)
-        src_v = req.source_version or (plan.source_version if plan else None)
-        tgt_v = req.target_version or (plan.target_version if plan else None)
-        ver_info = f" (v{src_v} -> v{tgt_v})" if (src_v and tgt_v) else (f" (v{tgt_v})" if tgt_v else "")
-
+        target = (req.target_lang or "java").lower()
+        target_display = self._target_display(req.target_lang)
         cmt = _LINE_COMMENT.get(target, "//")
         header = (
             f"{cmt} ============================================================\n"
             f"{cmt} MIGRATED FILE (offline deterministic stub)\n"
-            f"{cmt} {plan.source_language} -> {target_display}{ver_info}\n"
+            f"{cmt} {plan.source_language} -> {target_display}\n"
             f"{cmt} Source: {rel_path}\n"
             f"{cmt} Component: {component_type}\n"
             f"{cmt} Framework: {plan.framework} | Architecture: {plan.architecture}\n"
@@ -755,35 +670,6 @@ class MigrationAgentService:
         return header + body + "\n"
 
     # ------------------------------------------------------------------
-    # Syntax verification and auto-fix
-    # ------------------------------------------------------------------
-
-    def _verify_and_autofix_syntax(self, content: str, gen_lang: str) -> str:
-        """Validate syntactical correctness and attempt auto-fix for fence leaks or malformed headers."""
-        if not content or not content.strip():
-            return content
-        
-        cleaned = self._strip_fences(content)
-        lang = (gen_lang or "").lower()
-
-        if lang in ("python", "py"):
-            try:
-                ast.parse(cleaned)
-                return cleaned
-            except SyntaxError:
-                # Attempt syntax cleanup if fences or stray characters remained
-                lines = cleaned.splitlines()
-                filtered = [l for l in lines if not l.strip().startswith("```")]
-                try:
-                    candidate = "\n".join(filtered) + "\n"
-                    ast.parse(candidate)
-                    return candidate
-                except SyntaxError:
-                    return cleaned
-
-        return cleaned
-
-    # ------------------------------------------------------------------
     # Diff computation
     # ------------------------------------------------------------------
 
@@ -793,7 +679,6 @@ class MigrationAgentService:
         status_override: Optional[str] = None, error: Optional[str] = None,
         reason: Optional[str] = None,
     ) -> GeneratedFile:
-        generated = self._verify_and_autofix_syntax(generated, gen_lang)
         unified, rows, additions, removals = self._compute_diff(gen_rel_path, original, generated)
         if status_override:
             status = status_override
@@ -983,16 +868,13 @@ class MigrationAgentService:
         self.session_id = None
         self.staging_path = None
         self.provider_key = None
-        plan = migration_service.active_plan
         self.scope = req.scope
-        target_lang = req.target_language or req.target_lang
-        self.target_language = self._target_display(target_lang)
-        self.source_language = plan.source_language if plan else (req.source_language or req.source_lang or "Unknown")
-        self.source_version = req.source_version or (plan.source_version if plan else None)
-        self.target_version = req.target_version or (plan.target_version if plan else None)
+        self.target_language = self._target_display(req.target_lang)
         self._files = {}
         self._order = []
         self._handoff = None
+        plan = migration_service.active_plan
+        self.source_language = plan.source_language if plan else (req.source_lang or "Unknown")
 
     def _record_file(self, gen_file: GeneratedFile) -> None:
         key = gen_file.generated_path
@@ -1096,6 +978,22 @@ class MigrationAgentService:
         cleaned = re.sub(r"^```[a-zA-Z0-9_+-]*\n?", "", cleaned)
         cleaned = re.sub(r"\n?```$", "", cleaned)
         return cleaned.strip("\n") + "\n"
+
+    @classmethod
+    def _verify_and_autofix_syntax(cls, content: str, language: str) -> str:
+        cleaned = cls._strip_fences(content.lstrip("\ufeff"))
+        if language in ("python", "py"):
+            try:
+                ast.parse(cleaned)
+            except SyntaxError:
+                candidate = "\n".join(line for line in cleaned.splitlines()
+                                      if not line.strip().startswith("```")) + "\n"
+                try:
+                    ast.parse(candidate)
+                    return candidate
+                except SyntaxError:
+                    pass
+        return cleaned
 
 
 class MigrationAgentError(Exception):

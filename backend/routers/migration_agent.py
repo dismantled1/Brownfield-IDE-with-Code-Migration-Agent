@@ -12,18 +12,37 @@ Phase 3 routes all live under /generate so they never collide with Phase 2.
 
 import logging
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends, Query, Response
+from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi.responses import Response
 
 from backend.models.schemas import (
     MigrationGenerateRequest,
     MigrationGenerationStatus,
 )
-from backend.services.migration_agent_service import migration_agent_service
+from backend.services.migration_agent_service import migration_agent_service, MigrationAgentError
 from backend.routers.filesystem import get_project_root
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.get("/download/info")
+def download_info(type: str = Query("project"), path: Optional[str] = Query(None)):
+    try:
+        return migration_agent_service.download_info(type, path)
+    except MigrationAgentError as exc:
+        return {"success": False, "message": str(exc)}
+
+
+@router.get("/download/{scope}")
+def download_zip(scope: str, path: Optional[str] = Query(None)):
+    try:
+        data, filename, _ = migration_agent_service.download_zip(scope, path)
+    except MigrationAgentError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @router.post("/generate", summary="Start AI code migration generation")
@@ -85,63 +104,3 @@ async def generation_reset():
     """Clear in-memory generation state (staged files on disk are left intact)."""
     migration_agent_service.reset()
     return {"success": True, "message": "Migration generation state reset."}
-
-
-# ---------------------------------------------------------------------------
-# Download Migrated Output Endpoints
-# ---------------------------------------------------------------------------
-
-@router.get("/download/project", summary="Download entire migrated project as ZIP")
-async def download_project_zip():
-    """Download a ZIP archive containing all generated files in the staging workspace."""
-    try:
-        zip_bytes, filename, size = migration_agent_service.get_project_zip()
-        return Response(
-            content=zip_bytes,
-            media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@router.get("/download/folder", summary="Download a specific migrated folder as ZIP")
-async def download_folder_zip(
-    path: str = Query(..., description="Folder path in staging workspace"),
-):
-    """Download a ZIP archive of a specific folder in the staging workspace."""
-    try:
-        zip_bytes, filename, size = migration_agent_service.get_folder_zip(path)
-        return Response(
-            content=zip_bytes,
-            media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@router.get("/download/file", summary="Download a single migrated file as ZIP")
-async def download_file_zip(
-    path: str = Query(..., description="File path in staging workspace"),
-):
-    """Download a ZIP archive containing a single generated file."""
-    try:
-        zip_bytes, filename, size = migration_agent_service.get_file_zip(path)
-        return Response(
-            content=zip_bytes,
-            media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@router.get("/download/info", summary="Get download ZIP size and file count info")
-async def download_info(
-    type: str = Query("project", description="Download type: file, folder, project"),
-    path: Optional[str] = Query(None, description="Optional relative path"),
-):
-    """Get ZIP file size and count metadata before downloading."""
-    return migration_agent_service.get_download_info(type, path)
-

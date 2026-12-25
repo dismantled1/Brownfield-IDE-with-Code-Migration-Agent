@@ -43,6 +43,7 @@ class WriteFileRequest(BaseModel):
     """Request body for writing a file."""
     path: str = Field(..., description="Relative path from project root")
     content: str = Field(..., description="File content to write")
+    project_root: Optional[str] = Field(default=None, description="Expected workspace path")
 
 
 class CreateFileRequest(BaseModel):
@@ -117,8 +118,8 @@ class TerminalSessionInfo(BaseModel):
 class CreateTerminalRequest(BaseModel):
     """Request to create a terminal session."""
     cwd: Optional[str] = None
-    cols: int = 80
-    rows: int = 24
+    cols: int = Field(default=80, ge=2, le=500)
+    rows: int = Field(default=24, ge=2, le=300)
 
 
 class CreateTerminalResponse(BaseModel):
@@ -155,10 +156,6 @@ class MigrationAnalysisRequest(BaseModel):
     target_path: Optional[str] = Field(default=None, description="Relative path if scope is file or folder")
     source_lang: Optional[str] = Field(default="auto", description="Source language selection")
     target_lang: Optional[str] = Field(default="java", description="Target language selection")
-    source_language: Optional[str] = Field(default=None, description="Source language selection alias")
-    target_language: Optional[str] = Field(default=None, description="Target language selection alias")
-    source_version: Optional[str] = Field(default=None, description="Optional source language version")
-    target_version: Optional[str] = Field(default=None, description="Optional target language version")
     strategies: Optional[List[str]] = Field(default_factory=list, description="Selected migration strategies")
 
 
@@ -194,8 +191,6 @@ class MigrationPlan(BaseModel):
     source_language: str = "Unknown"
     secondary_languages: Dict[str, float] = Field(default_factory=dict)
     target_language: str = "Java"
-    source_version: Optional[str] = None
-    target_version: Optional[str] = None
     project_type: str = "Web Application"
     framework: str = "Unknown"
     architecture: str = "Layered Architecture"
@@ -244,10 +239,6 @@ class MigrationGenerateRequest(BaseModel):
     target_path: Optional[str] = Field(default=None, description="Relative path if scope is file or folder")
     source_lang: Optional[str] = Field(default="auto", description="Source language selection")
     target_lang: Optional[str] = Field(default="java", description="Target language selection")
-    source_language: Optional[str] = Field(default=None, description="Source language selection alias")
-    target_language: Optional[str] = Field(default=None, description="Target language selection alias")
-    source_version: Optional[str] = Field(default=None, description="Optional source language version")
-    target_version: Optional[str] = Field(default=None, description="Optional target language version")
     strategies: Optional[List[str]] = Field(default_factory=list, description="Selected migration strategies")
     max_files: int = Field(default=40, ge=1, le=500, description="Max number of files to translate per run")
 
@@ -310,8 +301,6 @@ class MigrationGenerationStatus(BaseModel):
     provider: Optional[str] = None
     source_language: Optional[str] = None
     target_language: Optional[str] = None
-    source_version: Optional[str] = None
-    target_version: Optional[str] = None
     scope: Optional[str] = None
     summary: MigrationGenerationSummary = Field(default_factory=MigrationGenerationSummary)
     files: List[GeneratedFileMeta] = Field(default_factory=list)

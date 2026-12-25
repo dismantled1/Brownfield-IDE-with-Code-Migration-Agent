@@ -13,16 +13,44 @@ const TerminalManager = (() => {
   const _sessions = {};  // sessionId → { term, fitAddon, ws, tabEl, paneEl, alive }
   let   _active   = null;
   let   _projectCwd = null;
+  let _creating = false;
+  let _sequence = 0;
 
   // ---------------------------------------------------------------------------
   // Init
   // ---------------------------------------------------------------------------
 
   function init() {
-    EventBus.on('project:opened', ({ projectPath }) => { _projectCwd = projectPath; });
-    EventBus.on('project:closed', () => { _projectCwd = null; });
+    EventBus.on('project:opened', ({ projectPath }) => {
+      if (_projectCwd && _projectCwd !== projectPath) Promise.all(Object.keys(_sessions).map(_closeSession));
+      _projectCwd = projectPath;
+    });
+    EventBus.on('project:closed', () => {
+      _projectCwd = null;
+      Promise.all(Object.keys(_sessions).map(_closeSession));
+    });
 
     document.getElementById('btn-terminal-new')?.addEventListener('click', createSession);
+    document.getElementById('btn-terminal-start')?.addEventListener('click', createSession);
+    document.getElementById('btn-terminal-clear')?.addEventListener('click', () => {
+      if (_active && _sessions[_active]) {
+        _sessions[_active].term.clear();
+        _sessions[_active].term.focus();
+      }
+    });
+    document.getElementById('btn-terminal-restart')?.addEventListener('click', async () => {
+      const id = _active;
+      if (id) await _closeSession(id);
+      await createSession();
+    });
+    document.getElementById('btn-terminal-hide')?.addEventListener('click', togglePanel);
+    document.addEventListener('keydown', event => {
+      if ((event.ctrlKey || event.metaKey) && event.code === 'Backquote' && !event.altKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.shiftKey) createSession(); else togglePanel();
+      }
+    }, true);
     _bindResizePanel();
   }
 
@@ -30,7 +58,37 @@ const TerminalManager = (() => {
   // Create a new terminal session
   // ---------------------------------------------------------------------------
 
+  function setPanelVisible(visible) {
+    document.getElementById('terminal-panel')?.classList.toggle('hidden', !visible);
+    document.getElementById('terminal-resize')?.classList.toggle('hidden', !visible);
+    document.getElementById('btn-new-terminal')?.setAttribute('aria-expanded', String(visible));
+    if (visible) requestAnimationFrame(() => {
+      const session = _sessions[_active];
+      if (session) {
+        try { session.fitAddon.fit(); session.term.focus(); } catch { /* layout pending */ }
+      }
+    });
+  }
+
+  function togglePanel() {
+    const panel = document.getElementById('terminal-panel');
+    if (panel) setPanelVisible(panel.classList.contains('hidden'));
+  }
+
   async function createSession() {
+    if (_creating) return;
+    if (typeof Terminal === 'undefined' || typeof FitAddon === 'undefined') {
+      Toast.show('Terminal libraries failed to load. Refresh the page.', 'error');
+      return;
+    }
+    _creating = true;
+    setPanelVisible(true);
+    try { await _createSession(); }
+    catch (err) { Toast.show('Terminal error: ' + err.message, 'error'); }
+    finally { _creating = false; }
+  }
+
+  async function _createSession() {
     const cwd = _projectCwd || null;
 
     let sessionId, sessionCwd;
@@ -44,7 +102,7 @@ const TerminalManager = (() => {
     }
 
     // ── 1. Create UI elements and insert into DOM ──────────────────────────
-    const tabLabel = `Terminal ${Object.keys(_sessions).length + 1}`;
+    const tabLabel = `Terminal ${++_sequence}`;
     const tabEl    = _createTab(sessionId, tabLabel);
     const paneEl   = _createPane(sessionId);
 
@@ -345,5 +403,5 @@ const TerminalManager = (() => {
     });
   }
 
-  return { init, createSession };
+  return { init, createSession, togglePanel };
 })();

@@ -78,13 +78,7 @@ This report documents every feature implemented across the entire repository, ca
 ## 4. AI Code Migration Agent Features
 
 ### 4.1 Migration Workspace & UI Layout
-* **Migration Configuration Panel**:
-  - **Source Language Select**: "Auto Detect" (default) or manual language selection (Java, Python, C#, JS, TS, Go, Rust, C++).
-  - **Target Language Select**: Language migration target OR **"Latest Version of Source Language"** option at the bottom.
-  - **Migration Scope Radios**: Current File, Selected Folder, Frontend Layer, Backend Layer, Database Layer, Entire Project.
-  - **Migration Strategy Checkboxes**: Rewrite (Clean Code), Refactor & Modernize, Preserve Architecture, Add Unit Tests, Generate API Docs.
-  - **Migration Mode Badge**: Real-time display of active migration mode (e.g. `Python → Java`, `Java → Latest Version`, `Auto Detect → Latest Version`).
-  - **Non-Destructive Staging & Downloads**: Download File ZIP, Download Folder ZIP, Download Project ZIP, and live staging location path.
+* **Vertically Scrollable Configuration Panel**: Scrollable card layout containing target language, migration scope, and migration strategy selectors with fixed headers and zero clipping on 1366x768 to 1920x1080 screens.
 * **Live Step-by-Step Progress Panel**: Real-time progress bar, status message stream, and phase indicator cards.
 * **Unified Code Diff & Comparison Viewer**: Aligned side-by-side and unified diff view for previewing generated target code against legacy source code.
 * **Live Console & Log Inspector**: Terminal-style live log viewer displaying workflow execution details.

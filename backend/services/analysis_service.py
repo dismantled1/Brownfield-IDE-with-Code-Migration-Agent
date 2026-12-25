@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 # Folders to hide from statistics and analysis
 HIDDEN_DIRS = {
-    ".git", "__pycache__", "node_modules", ".venv", "venv",
+    ".git", "__pycache__", "node_modules", ".venv", "venv", ".venv-ui", ".ui-deps",
     ".idea", ".vs", ".vscode", "dist", "build", ".gradle",
     ".mypy_cache", ".pytest_cache", ".tox",
 }
@@ -77,18 +77,13 @@ class AnalysisManager:
         # Start new async background task
         self._active_task = asyncio.create_task(self.run_analysis(project_root))
 
-    async def run_analysis(self, project_root: str, force: bool = False):
+    async def run_analysis(self, project_root: str):
         async with self._lock:
-            resolved_path = str(Path(project_root).resolve())
-            if not force and self.status == "completed" and self.project_path == resolved_path and self.files:
-                logger.info(f"Reusing active project analysis for {self.project_path}")
-                return
-
             try:
                 self.status = "analyzing"
                 self.progress = 0.0
                 self.error_message = ""
-                self.project_path = resolved_path
+                self.project_path = str(Path(project_root).resolve())
                 
                 # Step 1: Scan filesystem
                 logger.info(f"Scanning files in project: {self.project_path}")
@@ -287,12 +282,7 @@ class AnalysisManager:
     def _get_cache_path(self, project_root: str) -> Path:
         resolved = str(Path(project_root).resolve())
         path_hash = hashlib.md5(resolved.encode('utf-8')).hexdigest()
-        import platform
-        if platform.system() == "Windows":
-            base_dir = Path.home() / ".brownfield-ide"
-        else:
-            base_dir = Path("/tmp/.brownfield-ide")
-        return base_dir / "analysis" / f"{path_hash}.json"
+        return Path.home() / ".brownfield-ide" / "analysis" / f"{path_hash}.json"
 
     def _load_cache(self, cache_path: Path) -> Optional[Dict[str, Any]]:
         try:

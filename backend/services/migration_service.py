@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 # Hidden folders to exclude from scanning
 HIDDEN_DIRS = {
-    ".git", "__pycache__", "node_modules", ".venv", "venv",
+    ".git", "__pycache__", "node_modules", ".venv", "venv", ".venv-ui", ".ui-deps",
     ".idea", ".vs", ".vscode", "dist", "build", ".gradle",
     ".mypy_cache", ".pytest_cache", ".tox", "target", "bin", "obj"
 }
@@ -211,17 +211,11 @@ class MigrationService:
                     db_conns_count=len(db_conns)
                 )
 
-                target_l = req.target_language or req.target_lang or "Java"
-                src_v = req.source_version
-                tgt_v = req.target_version
-
                 plan = MigrationPlan(
                     project_path=project_path,
                     source_language=primary_lang,
                     secondary_languages=secondary_langs,
-                    target_language=target_l,
-                    source_version=src_v,
-                    target_version=tgt_v,
+                    target_language=req.target_lang or "Java",
                     project_type=project_type,
                     framework=detected_framework,
                     architecture=arch_pattern,

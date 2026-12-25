@@ -15,14 +15,17 @@ import socket
 import shutil
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
+from dotenv import load_dotenv
+
+# Load the project-local environment on the server. Existing process variables
+# take precedence, allowing deployment secrets to be supplied externally.
+load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=False)
+
+_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 
 logger = logging.getLogger(__name__)
 
-import platform
-if platform.system() == "Windows":
-    _SETTINGS_DIR = Path.home() / ".brownfield-ide"
-else:
-    _SETTINGS_DIR = Path("/tmp/.brownfield-ide")
+_SETTINGS_DIR = Path.home() / ".brownfield-ide"
 _SETTINGS_FILE = _SETTINGS_DIR / "settings.json"
 
 DEFAULT_SETTINGS: Dict[str, Any] = {
@@ -42,7 +45,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
             "temperature": 0.2
         },
         "groq": {
-            "model": "llama-3.3-70b-versatile",
+            "model": "openai/gpt-oss-120b",
             "api_key": "",
             "base_url": "https://api.groq.com/openai/v1",
             "timeout": 45,
@@ -237,6 +240,8 @@ class ConfigManager:
         forced = os.environ.get("BROWNFIELD_LLM_PROVIDER", "").strip().lower()
         if forced:
             return forced
+        if os.environ.get("GROQ_API_KEY", "").strip():
+            return "groq"
         return self._settings.get("current_provider", "ollama")
 
     @current_provider.setter
@@ -258,7 +263,8 @@ class ConfigManager:
             "gemini": "GEMINI_MODEL",
             "openai": "OPENAI_MODEL",
             "openrouter": "OPENROUTER_MODEL",
-            "ollama": "OLLAMA_MODEL"
+            "ollama": "OLLAMA_MODEL",
+            "groq": "GROQ_MODEL",
         }
         env_var = env_map.get(provider_key)
         if env_var and os.environ.get(env_var):
@@ -270,7 +276,7 @@ class ConfigManager:
                 "gemini": "gemini-2.5-flash",
                 "openai": "gpt-4o-mini",
                 "openrouter": "openai/gpt-4o-mini",
-                "groq": "llama-3.3-70b-versatile",
+                "groq": "openai/gpt-oss-120b",
                 "azure_openai": "gpt-4o-mini",
                 "local_api": "custom-model",
                 "ollama": "qwen2.5-coder:7b"
@@ -279,6 +285,8 @@ class ConfigManager:
         return val
 
     def get_base_url(self, provider_key: str) -> str:
+        if provider_key == "groq":
+            return _GROQ_BASE_URL
         cfg = self.get_provider_config(provider_key)
         val = cfg.get("base_url", "")
         
@@ -289,6 +297,9 @@ class ConfigManager:
         return val
 
     def get_api_key(self, provider_key: str) -> Optional[str]:
+        # Groq credentials are server-managed and never accepted from the UI.
+        if provider_key == "groq":
+            return os.environ.get("GROQ_API_KEY", "").strip() or None
         cfg = self.get_provider_config(provider_key)
         val = cfg.get("api_key", "").strip()
         if val:
@@ -329,6 +340,8 @@ class ConfigManager:
             for prov_key, prov_val in new_settings["providers"].items():
                 if prov_key in self._settings["providers"] and isinstance(prov_val, dict):
                     for k, v in prov_val.items():
+                        if prov_key == "groq" and k in ("api_key", "base_url"):
+                            continue
                         # Don't overwrite api_key with masked string
                         if k == "api_key" and v.startswith("********"):
                             continue
@@ -348,7 +361,10 @@ class ConfigManager:
             cfg_copy = dict(prov_cfg)
             # Mask API Key
             key_val = self.get_api_key(prov_key)
-            if key_val:
+            if prov_key == "groq":
+                cfg_copy["api_key"] = ""
+                cfg_copy["server_configured"] = bool(key_val)
+            elif key_val:
                 cfg_copy["api_key"] = "********" + key_val[-4:] if len(key_val) > 4 else "********"
             else:
                 cfg_copy["api_key"] = ""

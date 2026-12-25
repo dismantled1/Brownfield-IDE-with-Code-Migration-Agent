@@ -26,6 +26,7 @@ import time
 import uuid
 import shutil
 import logging
+import hashlib
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
@@ -42,11 +43,7 @@ from backend.services.migration_validation_service import migration_validation_s
 
 logger = logging.getLogger(__name__)
 
-import platform
-if platform.system() == "Windows":
-    _BASE = Path.home() / ".brownfield-ide"
-else:
-    _BASE = Path("/tmp/.brownfield-ide")
+_BASE = Path.home() / ".brownfield-ide"
 _BACKUP_ROOT = _BASE / "backups"
 _HISTORY_FILE = _BASE / "migration_history.json"
 
@@ -102,7 +99,12 @@ class MigrationApplyService:
                 continue
 
             target_path = gf.generated_path
-            target_abs = (root / target_path)
+            target_abs = (root / target_path).resolve()
+            try:
+                target_abs.relative_to(root)
+            except ValueError:
+                cs.skipped.append({**entry, "reason": "target is outside the workspace"})
+                continue
             exists = target_abs.exists()
 
             if gf.generation_status if hasattr(gf, "generation_status") else False:
@@ -183,7 +185,9 @@ class MigrationApplyService:
                 else:
                     # create / replace / modify / rename → write generated content.
                     gf = migration_agent_service.get_file(item.generated_path)
-                    content = gf.generated_content if gf else ""
+                    if gf is None:
+                        raise MigrationApplyError("Generated file is no longer available.")
+                    content = gf.generated_content
                     target_abs.parent.mkdir(parents=True, exist_ok=True)
                     target_abs.write_text(content, encoding="utf-8")
                     if item.mode == "create":
@@ -196,6 +200,7 @@ class MigrationApplyService:
                     # rename → remove the original source after writing the new file.
                     if item.mode == "rename" and item.original_path and item.original_path != item.target_path:
                         orig_abs = (project_root / item.original_path).resolve()
+                        orig_abs.relative_to(project_root)
                         if orig_abs.exists():
                             self._backup_file(orig_abs, item.original_path, backup_dir)
                             orig_abs.unlink()
@@ -208,6 +213,7 @@ class MigrationApplyService:
                     "mode": item.mode,
                     "pre_existed": pre_existed,
                     "backup_path": backup_rel,
+                    "result_hash": hashlib.sha256(target_abs.read_bytes()).hexdigest() if target_abs.is_file() else None,
                     "status": "applied",
                 })
             except Exception as exc:  # noqa: BLE001
@@ -256,7 +262,8 @@ class MigrationApplyService:
 
     def _backup_file(self, src_abs: Path, rel_path: str, backup_dir: Path) -> str:
         """Copy an original file into the migration backup, preserving structure."""
-        dest = backup_dir / rel_path
+        dest = (backup_dir / rel_path).resolve()
+        dest.relative_to(backup_dir.resolve())
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src_abs, dest)
         return rel_path
@@ -273,9 +280,11 @@ class MigrationApplyService:
             return {"success": False, "message": "Migration already fully rolled back.",
                     "migration_id": migration_id}
 
-        project_root = Path(record.project_root)
-        backup_dir = Path(record.backup_location)
+        project_root = Path(record.project_root).resolve()
+        backup_dir = Path(record.backup_location).resolve()
+        backup_dir.relative_to(_BACKUP_ROOT.resolve())
         restored = removed = 0
+        errors = []
         target_filter = (file or "").replace("\\", "/").strip("/") or None
 
         # Reverse order so renames/creates unwind cleanly.
@@ -288,33 +297,57 @@ class MigrationApplyService:
             if target_filter and tpath != target_filter:
                 continue
 
-            target_abs = (project_root / tpath)
+            target_abs = (project_root / tpath).resolve()
             mode = change["mode"]
             pre_existed = change.get("pre_existed", False)
             backup_path = change.get("backup_path")
 
             try:
+                target_abs.relative_to(project_root)
+                expected = change.get("result_hash")
+                if "result_hash" not in change:
+                    raise ValueError("This older record has no verification hash. Review its backup manually.")
+                actual = hashlib.sha256(target_abs.read_bytes()).hexdigest() if target_abs.is_file() else None
+                if actual != expected:
+                    raise ValueError("File changed after migration. Rollback stopped for this file.")
+                src = None
+                if backup_path:
+                    src = (backup_dir / backup_path).resolve()
+                    src.relative_to(backup_dir)
+                    if not src.is_file():
+                        raise FileNotFoundError(f"Missing backup for {tpath}")
+                original = original_backup = None
+                if mode == "rename" and change.get("original_path"):
+                    original = (project_root / change["original_path"]).resolve()
+                    original.relative_to(project_root)
+                    original_backup = (backup_dir / change["original_path"]).resolve()
+                    original_backup.relative_to(backup_dir)
+                    if original.exists() or not original_backup.is_file():
+                        raise ValueError("Original rename path or backup needs review.")
                 if mode == "create":
                     # Newly created → delete it to restore original state.
                     if target_abs.exists():
                         target_abs.unlink()
                         removed += 1
                 elif mode in ("replace", "modify", "delete", "rename"):
-                    if backup_path:
-                        src = backup_dir / backup_path
-                        if src.exists():
-                            target_abs.parent.mkdir(parents=True, exist_ok=True)
-                            shutil.copy2(src, target_abs)
-                            restored += 1
+                    if src:
+                        target_abs.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src, target_abs)
+                        restored += 1
                     # rename also re-created a new target file → remove it if it was new.
                     if mode == "rename" and not pre_existed and target_abs.exists():
                         target_abs.unlink()
                         removed += 1
+                    if original and original_backup:
+                        original.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(original_backup, original)
+                        restored += 1
                 change["reverted"] = True
             except Exception as exc:  # noqa: BLE001
                 logger.error(f"Rollback failed for {tpath}: {exc}", exc_info=True)
+                errors.append(f"{tpath}: {exc}")
 
-        if not target_filter:
+        if all(c.get("reverted") for c in record.changes if c.get("status") == "applied"):
             record.rollback_available = False
             record.rolled_back = True
             record.rolled_back_at = datetime.now(timezone.utc).isoformat()
@@ -323,13 +356,14 @@ class MigrationApplyService:
         self._refresh_workspace(record.project_root)
 
         return {
-            "success": True,
+            "success": not errors,
             "migration_id": migration_id,
             "restored": restored,
             "removed": removed,
             "scope": "file" if target_filter else "migration",
-            "message": (f"Restored file '{target_filter}'." if target_filter
-                        else f"Rolled back migration {migration_id}: {restored} restored, {removed} removed."),
+            "message": ("Rollback incomplete: " + "; ".join(errors) if errors else
+                        f"Restored file '{target_filter}'." if target_filter else
+                        f"Rolled back migration {migration_id}: {restored} restored, {removed} removed."),
         }
 
     # ------------------------------------------------------------------

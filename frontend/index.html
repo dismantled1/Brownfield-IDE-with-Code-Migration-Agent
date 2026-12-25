@@ -5,25 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Brownfield IDE — AI-powered development environment for existing software projects. Phase 1: IDE Foundation." />
   <title>Brownfield IDE</title>
+  <meta name="theme-color" content="#080b12" />
+  <link rel="icon" sizes="any" href="/favicon.ico" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
   <!-- Design tokens -->
-  <link rel="stylesheet" href="css/variables.css" />
+  <link rel="stylesheet" href="css/variables.css?v=15237288541f" />
   <!-- Global layout & components -->
-  <link rel="stylesheet" href="css/main.css" />
+  <link rel="stylesheet" href="css/main.css?v=c5540cbd5f13" />
   <!-- Screens & panels -->
-  <link rel="stylesheet" href="css/welcome.css" />
-  <link rel="stylesheet" href="css/explorer.css" />
-  <link rel="stylesheet" href="css/editor.css" />
-  <link rel="stylesheet" href="css/terminal.css" />
-  <link rel="stylesheet" href="css/chat.css" />
-  <link rel="stylesheet" href="css/analysis.css" />
-  <link rel="stylesheet" href="css/agent.css" />
-  <link rel="stylesheet" href="css/validation.css" />
-  <link rel="stylesheet" href="css/source.css" />
-  <link rel="stylesheet" href="css/migration.css" />
+  <link rel="stylesheet" href="css/welcome.css?v=2c1030fdf274" />
+  <link rel="stylesheet" href="css/explorer.css?v=4305a05701f2" />
+  <link rel="stylesheet" href="css/editor.css?v=ef73f2c9986d" />
+  <link rel="stylesheet" href="css/terminal.css?v=d8611e757414" />
+  <link rel="stylesheet" href="css/chat.css?v=7982fd45de55" />
+  <link rel="stylesheet" href="css/analysis.css?v=1e5f2577888e" />
+  <link rel="stylesheet" href="css/agent.css?v=38b3a44cb6a1" />
+  <link rel="stylesheet" href="css/validation.css?v=2006ee809461" />
+  <link rel="stylesheet" href="css/source.css?v=28d0e6d2d9ff" />
+  <link rel="stylesheet" href="css/migration.css?v=a51b296d9267" />
+  <link rel="stylesheet" href="css/refined.css?v=9aebb8959e9e" />
 
   <!-- xterm.js -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
+  <link rel="stylesheet" href="/vendor/xterm.css" />
 
   <style>
     /* Prevent FOUC while Monaco loads */
@@ -37,24 +43,18 @@
      WELCOME SCREEN
 ============================================================ -->
 <div id="welcome-screen" class="welcome-screen">
+  <div class="welcome-brand" aria-label="Brownfield IDE">
+    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M5 10 16 4l11 6-11 6L5 10Z M5 16l11 6 11-6 M5 22l11 6 11-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>Brownfield <span class="brand-muted">IDE</span></span>
+  </div>
+  <div class="welcome-art" aria-hidden="true"></div>
   <div class="welcome-content">
 
     <!-- Hero -->
     <div class="welcome-hero">
-      <div class="welcome-badge">
-        <span class="welcome-badge-dot"></span>
-        AI Brownfield Development Environment
-      </div>
-      <div class="welcome-logo">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/>
-          <path d="m8 8 4 4-4 4M12 16h4"/>
-        </svg>
-      </div>
-      <h1 class="welcome-title">Brownfield IDE</h1>
+      <h1 class="welcome-title">Open a workspace</h1>
       <p class="welcome-subtitle">
-        An AI-powered development environment for brownfield software projects.
-        Open a project to start working.
+        Explore, edit, and migrate an existing codebase.
       </p>
     </div>
 
@@ -67,8 +67,7 @@
             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
           </svg>
         </div>
-        <div class="welcome-action-title">Open Folder</div>
-        <div class="welcome-action-desc">Open an existing project folder from your filesystem</div>
+        <div class="welcome-action-title">Open folder</div>
       </div>
 
       <div class="welcome-action-card" id="btn-open-zip" role="button" tabindex="0"
@@ -80,26 +79,24 @@
             <line x1="12" y1="3" x2="12" y2="15"/>
           </svg>
         </div>
-        <div class="welcome-action-title">Open ZIP</div>
-        <div class="welcome-action-desc">Upload a ZIP archive and extract it as a new project (max 1 GB)</div>
+        <div class="welcome-action-title">Import ZIP</div>
       </div>
-
       <div class="welcome-action-card" id="btn-open-demo" role="button" tabindex="0"
-           aria-label="Open Demo Project">
+           aria-label="Open demo project">
         <div class="welcome-action-icon demo-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <polyline points="16 18 22 12 16 6"/>
             <polyline points="8 6 2 12 8 18"/>
           </svg>
         </div>
-        <div class="welcome-action-title">Open Demo Project</div>
-        <div class="welcome-action-desc">Explore the Brownfield IDE codebase itself (Default)</div>
+        <div class="welcome-action-title">Open demo project</div>
+        <span class="demo-caption">Inventory sample</span>
       </div>
     </div>
 
     <!-- Recent Projects -->
     <div class="welcome-recents">
-      <div class="welcome-recents-header">Recent Projects</div>
+      <div class="welcome-recents-header">Recent projects</div>
       <div id="recent-projects-list">
         <div class="welcome-no-recents">No recent projects</div>
       </div>
@@ -117,9 +114,8 @@
   <header class="ide-header" role="banner">
     <!-- Logo -->
     <div class="ide-logo">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/>
-        <path d="m8 8 4 4-4 4M12 16h4"/>
+      <svg width="22" height="22" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5 10 16 4l11 6-11 6L5 10Z M5 16l11 6 11-6 M5 22l11 6 11-6"/>
       </svg>
       <span class="ide-logo-text">Brownfield IDE</span>
     </div>
@@ -146,11 +142,12 @@
 
     <!-- Right actions -->
     <div class="ide-header-right">
-      <button class="btn btn-ghost btn-icon" id="btn-new-terminal" title="New Terminal (Ctrl+`)">
+      <button class="btn btn-ghost" id="btn-new-terminal" title="Show or hide terminal (Ctrl+`)" aria-controls="terminal-panel" aria-expanded="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
           <polyline points="4 17 10 11 4 5"/>
           <line x1="12" y1="19" x2="20" y2="19"/>
         </svg>
+        Terminal
       </button>
       <div class="ide-header-divider"></div>
       <button class="btn btn-ghost" id="btn-header-close" title="Close Project" style="color:var(--color-text-muted); font-size:var(--text-xs);">
@@ -190,137 +187,13 @@
 
       <div class="sidebar-scrollable-container">
         
-        <!-- SECTION 1: PROJECT OVERVIEW -->
-        <div class="sidebar-section collapsed" id="section-overview">
-          <div class="sidebar-section-header" id="header-overview">
-            <span class="section-arrow">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-            </span>
-            <span class="section-title">PROJECT OVERVIEW</span>
-          </div>
-          <div class="sidebar-section-content" id="overview-panel-content">
-            <div style="font-style:italic; color:var(--color-text-muted);">No project opened</div>
-          </div>
-        </div>
-
-        <!-- SECTION 2: PROJECT STATISTICS -->
-        <div class="sidebar-section collapsed" id="section-statistics">
-          <div class="sidebar-section-header" id="header-statistics">
-            <span class="section-arrow">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-            </span>
-            <span class="section-title">PROJECT STATISTICS</span>
-          </div>
-          <div class="sidebar-section-content" id="statistics-panel-content">
-            <div style="font-style:italic; color:var(--color-text-muted);">No project opened</div>
-          </div>
-        </div>
-
-        <!-- SECTION 2.5: SEARCH RESULTS -->
-        <div class="sidebar-section collapsed" id="section-search-results">
-          <div class="sidebar-section-header" id="header-search-results">
-            <span class="section-arrow">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-            </span>
-            <span class="section-title">SEARCH RESULTS</span>
-          </div>
-          <div class="sidebar-section-content" id="search-panel-content">
-            <div style="font-style:italic; color:var(--color-text-muted);">No search run yet</div>
-          </div>
-        </div>
-
-        <!-- SECTION 2.7: IMPACT ANALYSIS -->
-        <div class="sidebar-section collapsed" id="section-impact">
-          <div class="sidebar-section-header" id="header-impact">
-            <span class="section-arrow">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-            </span>
-            <span class="section-title">IMPACT ANALYSIS</span>
-          </div>
-          <div class="sidebar-section-content" id="impact-panel-content">
-            <div style="font-style:italic; color:var(--color-text-muted);">No component analyzed yet</div>
-          </div>
-        </div>
-
-        <!-- SECTION 2.8: DEVELOPMENT PLAN (Phase 5) -->
-        <div class="sidebar-section collapsed" id="section-devplan">
-          <div class="sidebar-section-header" id="header-devplan">
-            <span class="section-arrow">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-            </span>
-            <span class="section-title">DEVELOPMENT PLAN</span>
-          </div>
-          <div class="sidebar-section-content" id="devplan-panel-content">
-            <div style="font-style:italic; color:var(--color-text-muted);">No development request yet</div>
-          </div>
-        </div>
-
-        <!-- SECTION 2.9: VALIDATION & APPROVAL (Phase 6) -->
-        <div class="sidebar-section collapsed" id="section-validation">
-          <div class="sidebar-section-header" id="header-validation">
-            <span class="section-arrow">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-            </span>
-            <span class="section-title">VALIDATION &amp; APPROVAL</span>
-          </div>
-          <div class="sidebar-section-content" id="validation-panel-content">
-            <div style="font-style:italic; color:var(--color-text-muted);">No changes to validate yet</div>
-          </div>
-        </div>
-
-        <!-- SECTION 2.10: SOURCE UPDATE (Phase 7) -->
-        <div class="sidebar-section collapsed" id="section-source">
-          <div class="sidebar-section-header" id="header-source">
-            <span class="section-arrow">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-            </span>
-            <span class="section-title">SOURCE UPDATE</span>
-          </div>
-          <div class="sidebar-section-content" id="source-panel-content">
-            <div style="font-style:italic; color:var(--color-text-muted);">No approved changes to apply</div>
-          </div>
-        </div>
-
-        <!-- SECTION 2.11: CHANGE HISTORY (Phase 7) -->
-        <div class="sidebar-section collapsed" id="section-history">
-          <div class="sidebar-section-header" id="header-history">
-            <span class="section-arrow">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-            </span>
-            <span class="section-title">CHANGE HISTORY</span>
-          </div>
-          <div class="sidebar-section-content" id="history-panel-content">
-            <div style="font-style:italic; color:var(--color-text-muted);">No changes applied yet</div>
-          </div>
-        </div>
-
-        <!-- SECTION 2.12: CODE MIGRATION (Phase 1 Code Migration Agent) -->
-        <div class="migration-sidebar-divider"></div>
-        <div class="sidebar-section collapsed" id="section-migration">
-          <div class="sidebar-section-header" id="header-migration">
-            <span class="section-arrow">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-            </span>
-            <span class="section-title" style="color: var(--color-cyan-hover); font-weight: var(--font-weight-semibold);">🚀 CODE MIGRATION</span>
-          </div>
-          <div class="sidebar-section-content" id="migration-sidebar-content" style="padding: 10px;">
-            <div style="color: var(--color-text-secondary); font-size: 11px; display: flex; flex-direction: column; gap: 8px;">
-              <span>Migrate individual files, modules, layers, or entire projects between different languages.</span>
-              <button class="btn btn-primary btn-sm" id="btn-sidebar-open-migration" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px;">
-                Open Workspace
-              </button>
-            </div>
-          </div>
-        </div>
-        <div class="migration-sidebar-divider"></div>
-
         <!-- SECTION 3: FILES -->
         <div class="sidebar-section" id="section-files" style="flex: 1; display: flex; flex-direction: column; min-height: 200px;">
           <div class="sidebar-section-header" id="header-files">
             <span class="section-arrow">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
             </span>
-            <span class="section-title">FILES</span>
+            <span class="section-title">Files</span>
           </div>
           <div class="sidebar-section-content" style="padding: 0; flex: 1; display: flex; flex-direction: column; overflow: hidden;">
             <!-- Search -->
@@ -344,6 +217,130 @@
             </div>
           </div>
         </div>
+
+        <!-- SECTION 1: PROJECT OVERVIEW -->
+        <div class="sidebar-section collapsed" id="section-overview">
+          <div class="sidebar-section-header" id="header-overview">
+            <span class="section-arrow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            <span class="section-title">Project Overview</span>
+          </div>
+          <div class="sidebar-section-content" id="overview-panel-content">
+            <div style="font-style:italic; color:var(--color-text-muted);">No project opened</div>
+          </div>
+        </div>
+
+        <!-- SECTION 2: PROJECT STATISTICS -->
+        <div class="sidebar-section collapsed" id="section-statistics">
+          <div class="sidebar-section-header" id="header-statistics">
+            <span class="section-arrow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            <span class="section-title">Project Statistics</span>
+          </div>
+          <div class="sidebar-section-content" id="statistics-panel-content">
+            <div style="font-style:italic; color:var(--color-text-muted);">No project opened</div>
+          </div>
+        </div>
+
+        <!-- SECTION 2.5: SEARCH RESULTS -->
+        <div class="sidebar-section collapsed" id="section-search-results">
+          <div class="sidebar-section-header" id="header-search-results">
+            <span class="section-arrow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            <span class="section-title">Search Results</span>
+          </div>
+          <div class="sidebar-section-content" id="search-panel-content">
+            <div style="font-style:italic; color:var(--color-text-muted);">No search run yet</div>
+          </div>
+        </div>
+
+        <!-- SECTION 2.7: IMPACT ANALYSIS -->
+        <div class="sidebar-section collapsed" id="section-impact">
+          <div class="sidebar-section-header" id="header-impact">
+            <span class="section-arrow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            <span class="section-title">Impact Analysis</span>
+          </div>
+          <div class="sidebar-section-content" id="impact-panel-content">
+            <div style="font-style:italic; color:var(--color-text-muted);">No component analyzed yet</div>
+          </div>
+        </div>
+
+        <!-- SECTION 2.8: DEVELOPMENT PLAN (Phase 5) -->
+        <div class="sidebar-section collapsed" id="section-devplan">
+          <div class="sidebar-section-header" id="header-devplan">
+            <span class="section-arrow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            <span class="section-title">Development Plan</span>
+          </div>
+          <div class="sidebar-section-content" id="devplan-panel-content">
+            <div style="font-style:italic; color:var(--color-text-muted);">No development request yet</div>
+          </div>
+        </div>
+
+        <!-- SECTION 2.9: VALIDATION & APPROVAL (Phase 6) -->
+        <div class="sidebar-section collapsed" id="section-validation">
+          <div class="sidebar-section-header" id="header-validation">
+            <span class="section-arrow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            <span class="section-title">Validation &Amp; Approval</span>
+          </div>
+          <div class="sidebar-section-content" id="validation-panel-content">
+            <div style="font-style:italic; color:var(--color-text-muted);">No changes to validate yet</div>
+          </div>
+        </div>
+
+        <!-- SECTION 2.10: SOURCE UPDATE (Phase 7) -->
+        <div class="sidebar-section collapsed" id="section-source">
+          <div class="sidebar-section-header" id="header-source">
+            <span class="section-arrow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            <span class="section-title">Source Update</span>
+          </div>
+          <div class="sidebar-section-content" id="source-panel-content">
+            <div style="font-style:italic; color:var(--color-text-muted);">No approved changes to apply</div>
+          </div>
+        </div>
+
+        <!-- SECTION 2.11: CHANGE HISTORY (Phase 7) -->
+        <div class="sidebar-section collapsed" id="section-history">
+          <div class="sidebar-section-header" id="header-history">
+            <span class="section-arrow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            <span class="section-title">Change History</span>
+          </div>
+          <div class="sidebar-section-content" id="history-panel-content">
+            <div style="font-style:italic; color:var(--color-text-muted);">No changes applied yet</div>
+          </div>
+        </div>
+
+        <!-- SECTION 2.12: CODE MIGRATION (Phase 1 Code Migration Agent) -->
+        <div class="migration-sidebar-divider"></div>
+        <div class="sidebar-section collapsed" id="section-migration">
+          <div class="sidebar-section-header" id="header-migration">
+            <span class="section-arrow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            <span class="section-title">Code Migration</span>
+          </div>
+          <div class="sidebar-section-content" id="migration-sidebar-content" style="padding: 10px;">
+            <div style="color: var(--color-text-secondary); font-size: 11px; display: flex; flex-direction: column; gap: 8px;">
+              <span>Migrate individual files, modules, layers, or entire projects between different languages.</span>
+              <button class="btn btn-primary btn-sm" id="btn-sidebar-open-migration" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                Open Workspace
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="migration-sidebar-divider"></div>
 
       </div><!-- /.sidebar-scrollable-container -->
     </aside>
@@ -466,7 +463,6 @@
                       <option value="rust">Rust</option>
                       <option value="cpp">C++</option>
                       <option value="other">Other</option>
-                      <option value="latest_version">Latest Version of Source Language</option>
                     </select>
                   </div>
 
@@ -505,10 +501,8 @@
                   <div class="migration-target-box" id="migration-target-box">
                     <div class="migration-target-header">
                       <span class="migration-target-label">Selected Target</span>
-                      <div style="display:flex; gap:6px; align-items:center;">
-                        <span class="badge badge-info" id="migration-mode-badge" style="font-size:11px;">Auto Detect → Java</span>
-                        <span class="migration-target-badge" id="migration-target-badge">Current File</span>
-                      </div>
+                      <span class="badge badge-info" id="migration-mode-badge"></span>
+                      <span class="migration-target-badge" id="migration-target-badge">Current File</span>
                     </div>
                     <div class="migration-target-path" id="migration-target-path">backend/services/user_service.py</div>
                     <div class="migration-target-warning" id="migration-target-warning" style="display:none;">
@@ -660,38 +654,14 @@
                   <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
                 </svg>
                 <span class="migration-gen-meta" id="migration-gen-meta">AI Migration Agent ready.</span>
+                <span class="badge" id="migration-zip-size-badge"></span>
               </div>
-
-              <!-- Download & Staging Output Location Bar -->
-              <div class="migration-card migration-download-bar-card" style="margin-bottom: 12px; padding: 12px 16px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" style="color:var(--color-accent-hover);">
-                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
-                    </svg>
-                    <span style="font-weight:600; font-size:var(--text-sm);">Migrated Output Downloads:</span>
-                    <span class="badge badge-info" id="migration-zip-size-badge" style="font-size:11px;">ZIP: -- KB</span>
-                  </div>
-
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <button class="btn btn-ghost" id="btn-download-file" style="padding:4px 10px; font-size:12px;" title="Download selected file as ZIP">
-                      Download File
-                    </button>
-                    <button class="btn btn-ghost" id="btn-download-folder" style="padding:4px 10px; font-size:12px;" title="Download folder as ZIP">
-                      Download Folder
-                    </button>
-                    <button class="btn btn-primary" id="btn-download-project" style="padding:4px 12px; font-size:12px; font-weight:600;" title="Download complete migrated project ZIP">
-                      Download Project ZIP
-                    </button>
-                  </div>
-                </div>
-
-                <div style="margin-top:8px; font-size:11px; color:var(--color-text-muted); display:flex; align-items:center; gap:6px; word-break:break-all;">
-                  <span style="font-weight:600;">Staging Workspace:</span>
-                  <code id="migration-staging-path-display" style="background:var(--color-bg-tertiary); padding:2px 6px; border-radius:3px;">~/.brownfield-ide/migrations/</code>
-                  <span style="color:var(--color-success-hover); font-size:10px;">(Original project files remain untouched)</span>
-                </div>
+              <div class="migration-download-actions">
+                <button class="btn btn-ghost" id="btn-download-file" disabled>Download file</button>
+                <button class="btn btn-ghost" id="btn-download-folder" disabled>Download folder</button>
+                <button class="btn btn-ghost" id="btn-download-project" disabled>Download project ZIP</button>
               </div>
+              <div class="migration-staging-path" id="migration-staging-path-display"></div>
 
               <div class="migration-gen-grid">
 
@@ -943,13 +913,17 @@
       <!-- Terminal Panel -->
       <div class="terminal-panel" id="terminal-panel">
         <div class="terminal-header">
+          <span class="terminal-heading">Terminal</span>
           <div class="terminal-tabs" id="terminal-tabs"></div>
           <div class="terminal-header-actions">
-            <button class="btn-icon btn-ghost" id="btn-terminal-new" title="New Terminal">
+            <button class="btn-icon btn-ghost" id="btn-terminal-new" title="New terminal" aria-label="New terminal">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13">
                 <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
               </svg>
             </button>
+            <button class="btn btn-ghost" id="btn-terminal-clear" title="Clear terminal output">Clear</button>
+            <button class="btn btn-ghost" id="btn-terminal-restart" title="Restart active terminal">Restart</button>
+            <button class="btn btn-ghost" id="btn-terminal-hide" title="Hide terminal">Hide</button>
           </div>
         </div>
         <div class="terminal-content" id="terminal-content">
@@ -959,7 +933,8 @@
               <polyline points="4 17 10 11 4 5"/>
               <line x1="12" y1="19" x2="20" y2="19"/>
             </svg>
-            <span class="terminal-empty-text">Click + to open a terminal</span>
+            <span class="terminal-empty-text">No terminal open</span>
+            <button class="btn btn-primary" id="btn-terminal-start">Open terminal</button>
           </div>
         </div>
       </div>
@@ -1034,47 +1009,47 @@
 ============================================================ -->
 
 <!-- xterm.js -->
-<script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xterm-addon-web-links@0.9.0/lib/xterm-addon-web-links.js"></script>
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/xterm-addon-fit.js"></script>
+<script src="/vendor/xterm-addon-web-links.js"></script>
 
 <!-- Monaco loader (AMD) -->
-<script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js"></script>
+<script src="/vendor/monaco/vs/loader.js"></script>
 
 <!-- Utilities (order matters) -->
-<script src="js/utils/events.js"></script>
-<script src="js/utils/helpers.js"></script>
-<script src="js/utils/icons.js"></script>
+<script src="js/utils/events.js?v=8abf633a8cbf"></script>
+<script src="js/utils/helpers.js?v=123b83406ada"></script>
+<script src="js/utils/icons.js?v=60ea690c3410"></script>
 
 <!-- API client -->
-<script src="js/api.js"></script>
+<script src="js/api.js?v=dae18906d80a"></script>
 
 <!-- vis.js Network -->
-<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+<script src="/vendor/vis-network.min.js"></script>
 
 <!-- Modules -->
-<script src="js/modules/workspace.js"></script>
-<script src="js/modules/statusbar.js"></script>
-<script src="js/modules/chat.js"></script>
-<script src="js/modules/tabs.js"></script>
-<script src="js/modules/explorer.js"></script>
-<script src="js/modules/editor.js"></script>
-<script src="js/modules/terminal.js"></script>
-<script src="js/modules/welcome.js"></script>
-<script src="js/modules/analysis.js"></script>
-<script src="js/modules/search.js"></script>
-<script src="js/modules/impact.js"></script>
-<script src="js/modules/agent.js"></script>
-<script src="js/modules/validation.js"></script>
-<script src="js/modules/source.js"></script>
-<script src="js/modules/migration.js"></script>
-<script src="js/modules/migration_agent.js"></script>
-<script src="js/modules/migration_validation.js"></script>
-<script src="js/modules/migration_apply.js"></script>
-<script src="js/modules/migration_orchestrator.js"></script>
+<script src="js/modules/workspace.js?v=321ab7afc31f"></script>
+<script src="js/modules/statusbar.js?v=5bb04f35eb7a"></script>
+<script src="js/modules/chat.js?v=96dd69b4da17"></script>
+<script src="js/modules/tabs.js?v=f36263954e11"></script>
+<script src="js/modules/explorer.js?v=6bafe2db78b7"></script>
+<script src="js/modules/editor.js?v=834bc6a1f74d"></script>
+<script src="js/modules/terminal.js?v=3a60048686b8"></script>
+<script src="js/modules/welcome.js?v=de0a73426231"></script>
+<script src="js/modules/analysis.js?v=ef00d0a44831"></script>
+<script src="js/modules/search.js?v=df3f8fe3c670"></script>
+<script src="js/modules/impact.js?v=c22f0106e930"></script>
+<script src="js/modules/agent.js?v=87fee628e44a"></script>
+<script src="js/modules/validation.js?v=c5979ab66b98"></script>
+<script src="js/modules/source.js?v=f460260b3713"></script>
+<script src="js/modules/migration.js?v=326907b86569"></script>
+<script src="js/modules/migration_agent.js?v=ed91415e889d"></script>
+<script src="js/modules/migration_validation.js?v=d84baa03bd1a"></script>
+<script src="js/modules/migration_apply.js?v=c8a163e24c99"></script>
+<script src="js/modules/migration_orchestrator.js?v=c7e1daaa1865"></script>
 
 <!-- Main entry -->
-<script src="js/app.js"></script>
+<script src="js/app.js?v=bcdb92d410ab"></script>
 
 <script>
   // Wire up the close-all-tabs button after DOM is ready

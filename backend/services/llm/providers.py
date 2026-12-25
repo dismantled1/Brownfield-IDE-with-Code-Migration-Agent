@@ -22,7 +22,7 @@ def _http_post_json(url: str, payload: dict, headers: dict, timeout: int) -> dic
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", **headers},
+        headers={"Content-Type": "application/json", "User-Agent": "BrownfieldIDE/1.0", **headers},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as response:

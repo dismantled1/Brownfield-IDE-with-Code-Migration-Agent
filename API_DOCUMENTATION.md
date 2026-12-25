@@ -280,8 +280,8 @@ This document provides a complete reference for all 56 REST endpoints and WebSoc
 ## 10. AI Code Migration Agent Endpoints (Phases 2–6)
 
 ### `POST /api/migration/analyze`
-* **Purpose**: Trigger Phase 2 Migration Analysis scan for scope, strategy, and optional language version.
-* **Request Body**: `{"scope": "file|folder|frontend|backend|database|project", "target_path": "string", "source_lang": "py", "target_lang": "java", "source_version": "3.8", "target_version": "3.12", "strategies": ["rewrite"]}`
+* **Purpose**: Trigger Phase 2 Migration Analysis scan for scope and strategy.
+* **Request Body**: `{"scope": "file|folder|frontend|backend|database|project", "target_path": "string", "source_lang": "py", "target_lang": "java", "strategies": ["rewrite"]}`
 * **Response**: `{"success": true, "message": "Migration analysis initiated."}`
 * **Module**: `backend/routers/migration.py`
 
@@ -299,7 +299,7 @@ This document provides a complete reference for all 56 REST endpoints and WebSoc
 
 ### `POST /api/migration/generate`
 * **Purpose**: Trigger Phase 3 AI Code Migration generation to isolated staging workspace.
-* **Request Body**: `{"source_language": "python", "target_language": "java", "source_version": "3.8", "target_version": "3.12"}`
+* **Request Body**: `{"source_language": "python", "target_language": "java"}`
 * **Response**: `{"success": true, "message": "AI migration generation initiated."}`
 * **Module**: `backend/routers/migration_agent.py`
 
@@ -307,30 +307,6 @@ This document provides a complete reference for all 56 REST endpoints and WebSoc
 * **Purpose**: Get generation progress, status, and staged file list.
 * **Request Params**: None.
 * **Response**: `MigrationGenerationStatus` object.
-* **Module**: `backend/routers/migration_agent.py`
-
-### `GET /api/migration/download/project`
-* **Purpose**: Download entire generated migrated project as a ZIP archive.
-* **Request Params**: None.
-* **Response**: Binary stream (`application/zip`) with `Content-Disposition` header.
-* **Module**: `backend/routers/migration_agent.py`
-
-### `GET /api/migration/download/folder`
-* **Purpose**: Download a specific migrated folder as a ZIP archive.
-* **Request Params**: `path` (relative folder path in staging workspace).
-* **Response**: Binary stream (`application/zip`) with `Content-Disposition` header.
-* **Module**: `backend/routers/migration_agent.py`
-
-### `GET /api/migration/download/file`
-* **Purpose**: Download a single generated file as a ZIP archive.
-* **Request Params**: `path` (relative file path in staging workspace).
-* **Response**: Binary stream (`application/zip`) with `Content-Disposition` header.
-* **Module**: `backend/routers/migration_agent.py`
-
-### `GET /api/migration/download/info`
-* **Purpose**: Get ZIP download size and file count metadata before downloading.
-* **Request Params**: `type` (`file|folder|project`), `path` (optional string).
-* **Response**: `{"success": true, "file_count": 5, "zip_size_bytes": 1024, "formatted_zip_size": "1.0 KB", "staging_path": "string"}`
 * **Module**: `backend/routers/migration_agent.py`
 
 ### `GET /api/migration/generate/file`

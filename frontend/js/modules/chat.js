@@ -7,11 +7,20 @@
 
 const ChatPanel = (() => {
   let _messages = [];
+  let _busy = false;
+  let _session = 0;
 
   function init() {
     _render();
     _bindEvents();
     _addSystemWelcome();
+    for (const event of ['project:opened', 'project:closed']) {
+      EventBus.on(event, () => {
+        _session++;
+        _messages = [];
+        _addSystemWelcome();
+      });
+    }
   }
 
   function _render() {
@@ -24,8 +33,7 @@ const ChatPanel = (() => {
         <div class="chat-header">
           <div class="chat-header-left">
             ${Icons.getUI('bot')}
-            <span>AI Assistant</span>
-            <span class="chat-header-badge" style="font-size: 10px; background: rgba(124,58,237,0.15); color: var(--color-text-accent); padding: 1px 4px; border-radius: 2px;">Phase 7</span>
+            <span>Assistant</span>
           </div>
           <div class="chat-header-actions">
             <button class="btn-icon btn-ghost" id="btn-chat-clear" title="Clear Chat History" style="padding:4px; border-radius:3px;">
@@ -45,7 +53,7 @@ const ChatPanel = (() => {
             <textarea
               class="chat-textarea"
               id="chat-user-input"
-              placeholder="Ask me to explain project, file, class..."
+              placeholder="Ask about this project…"
               rows="1"
             ></textarea>
             <button class="chat-send-btn" id="btn-chat-send" title="Send Message">
@@ -84,6 +92,7 @@ const ChatPanel = (() => {
 
     if (clearBtn) {
       clearBtn.addEventListener('click', () => {
+        _session++;
         _messages = [];
         _renderMessages();
         _addSystemWelcome();
@@ -101,40 +110,10 @@ const ChatPanel = (() => {
   }
 
   function _addSystemWelcome() {
-    _addMessage('bot', `
-### Hello! I am your AI Development Assistant.
+    _addMessage('bot', `Ask about your project, explore a file, or propose a change.
 
-All 7 phases are active — I can analyze, search, assess impact, propose changes, validate them, and (after your approval) apply them to disk.
-
-**Supported Prompts**:
-* **Explain Project**: "Explain this project"
-* **Explain Module**: "Explain this module" or "Explain module [name]"
-* **Explain File**: "Explain this file" or "Explain file [path]"
-* **Explain Class**: "Explain this class" or "Explain class [name]"
-* **Explain Function**: "Explain this function" or "Explain function [name]"
-
-*Tip: If you ask to explain "this file", "this class" or "this function", I will read your active tab and cursor location in Monaco!*
-
-**Development Agent (Phase 5)** — propose changes without touching your files:
-* "Add forgot password functionality"
-* "Fix login bug"
-* "Refactor authentication module"
-
-**Validation & Approval (Phase 6)** — after I propose changes:
-* "Run validation" · "Show test results" · "Why did validation fail?"
-* "Approve changes" · "Reject changes" · "Regenerate"
-
-**Apply & Undo (Phase 7)** — after approval, write to disk safely:
-* "Apply changes" · "Undo last change" · "Show change history" · "Rollback"
-
-**Quick Commands**:
-* [🔍 Explain Project](cmd:Explain this project)
-* [📄 Explain Current File](cmd:Explain this file)
-* [🧱 Explain Selected Class](cmd:Explain this class)
-* [⚙️ Explain Selected Function](cmd:Explain this function)
-    `);
+[Explain project](cmd:Explain this project) · [Explain current file](cmd:Explain this file)`);
   }
-
   function _addMessage(sender, text) {
     _messages.push({ sender, text });
     _renderMessages();
@@ -164,7 +143,9 @@ All 7 phases are active — I can analyze, search, assess impact, propose change
     if (!textarea) return;
 
     const text = textarea.value.trim();
-    if (!text) return;
+    if (!text || _busy) return;
+    _busy = true;
+    const session = _session;
 
     // Add user message to chat UI
     _addMessage('user', text);
@@ -182,22 +163,22 @@ All 7 phases are active — I can analyze, search, assess impact, propose change
       const isAgentQuery =
         /^(add|implement|build|introduce)\s+/.test(lowerText) ||
         /^(refactor|optimize|improve)\b/.test(lowerText) ||
-        (/\bfix\b/.test(lowerText) &&
+        (/^fix\b/.test(lowerText) &&
           /\b(bug|issue|error|exception|timeout|failure|crash|broken|fail)\b/.test(lowerText));
       // Phase 6 — Validation & Approval commands.
-      const vIsApprove = /\bapprove\b/.test(lowerText);
-      const vIsReject  = /\breject\b/.test(lowerText);
-      const vIsRegen   = lowerText.includes('regenerate');
-      const vIsRunVal  = /\bvalidat/.test(lowerText);
+      const vIsApprove = /^(?:please )?approve(?: (?:the |these |my )?changes)?[.!]?$/.test(lowerText);
+      const vIsReject  = /^(?:please )?reject(?: (?:the |these |my )?changes)?[.!]?$/.test(lowerText);
+      const vIsRegen   = /^(?:please )?regenerate\b/.test(lowerText);
+      const vIsRunVal  = /^(?:please )?(?:run |start )?validation[.!]?$/.test(lowerText);
       const vIsTests   = lowerText.includes('test result') || (lowerText.includes('show') && lowerText.includes('test'));
       const vIsWhyFail = lowerText.includes('why') && (lowerText.includes('fail') || lowerText.includes('validation'));
       const vIsShow    = lowerText.includes('generated changes') || lowerText.includes('show changes') || lowerText.includes('show diff');
       const isValidationQuery = vIsApprove || vIsReject || vIsRegen || vIsRunVal || vIsTests || vIsWhyFail || vIsShow;
       // Phase 7 — Source update commands.
-      const sIsApply   = /\bapply\b/.test(lowerText) && !lowerText.includes('forgot');
-      const sIsUndo    = lowerText.includes('undo');
+      const sIsApply   = /^(?:please )?apply (?:the |these |approved |my )*changes[.!]?$/.test(lowerText);
+      const sIsUndo    = /^(?:please )?undo(?: (?:the |last )*change)?[.!]?$/.test(lowerText);
       const sIsHistory = lowerText.includes('change history') || lowerText.includes('show history');
-      const sIsRollbck = lowerText.includes('rollback') || lowerText.includes('roll back') || lowerText.includes('restore previous');
+      const sIsRollbck = /^(?:please )?(?:rollback|roll back|restore previous)(?: (?:the |last )*change)?[.!]?$/.test(lowerText);
       const isSourceQuery = sIsApply || sIsUndo || sIsHistory || sIsRollbck;
       const isReferencesQuery = lowerText.includes('referenced') || lowerText.includes('usages of');
       const isImpactQuery = 
@@ -208,15 +189,9 @@ All 7 phases are active — I can analyze, search, assess impact, propose change
         lowerText.includes('what will break') ||
         lowerText.includes('what will be affected') ||
         (lowerText.includes('changes') && (lowerText.includes('what') || lowerText.includes('which')));
-      const isSearchQuery = 
-        lowerText.includes('where is') || 
-        lowerText.startsWith('find ') || 
-        lowerText.startsWith('search ') || 
-        lowerText.includes('show files') || 
-        lowerText.includes('show apis') || 
-        lowerText.includes('show endpoints') || 
-        lowerText.includes('jwt') ||
-        lowerText.includes('flow');
+      const isSearchQuery =
+        /^(?:find|search)\s+/.test(lowerText) ||
+        /^show (?:files|apis|endpoints)\b/.test(lowerText);
 
       if (isSourceQuery) {
         const Src = typeof Source !== 'undefined' ? Source : null;
@@ -276,7 +251,10 @@ All 7 phases are active — I can analyze, search, assess impact, propose change
         // Show the Development Plan panel loading state, then run the agent.
         EventBus.emit('agent:trigger', { request: text });
         try {
-          const bundle = await API.agent.develop(text);
+          const activeFile = typeof Editor !== 'undefined' ? Editor.getActiveFilePath() : null;
+          const history = _conversation();
+          const bundle = await API.agent.develop(text, activeFile, history);
+          if (session !== _session) return;
           EventBus.emit('agent:result', { bundle });
           _removeLoadingBubble();
           _addMessage('bot', _formatAgentResponse(bundle));
@@ -305,25 +283,26 @@ All 7 phases are active — I can analyze, search, assess impact, propose change
         _removeLoadingBubble();
         _addMessage('bot', _formatSearchResponse(text, data));
       } else {
-        const { scope, target } = _parsePrompt(text);
         const activeFile = typeof Editor !== 'undefined' ? Editor.getActiveFilePath() : null;
         const cursor = typeof Editor !== 'undefined' ? Editor.getCursorPosition() : null;
-        const cursorLine = cursor ? cursor.lineNumber : null;
-
-        const response = await API.analysis.explain(
-          scope,
-          target,
-          activeFile,
-          cursorLine
-        );
-
+        const response = await API.agent.chat(_conversation(), activeFile, cursor ? cursor.lineNumber : null);
         _removeLoadingBubble();
-        _addMessage('bot', response.explanation);
+        if (session === _session) _addMessage('bot', response.answer);
       }
     } catch (err) {
       _removeLoadingBubble();
-      _addMessage('bot', `**Error**: ${err.message}`);
+      if (session === _session) _addMessage('bot', `**Error**: ${err.message}`);
+    } finally {
+      _busy = false;
     }
+  }
+
+  function _conversation() {
+    return _messages.filter(m => m.text && m.text.trim())
+      .slice(-16).map(m => ({
+        role: m.sender === 'user' ? 'user' : 'assistant',
+        content: m.text.slice(0, 8000)
+      }));
   }
 
   function _showLoadingBubble() {
@@ -413,6 +392,7 @@ All 7 phases are active — I can analyze, search, assess impact, propose change
     });
     
     // Inline code
+    html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
     html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
     
     // Headers
@@ -424,6 +404,7 @@ All 7 phases are active — I can analyze, search, assess impact, propose change
     // The URL is carried in a data-* attribute and handled via delegation in
     // _bindEvents — this avoids inline-onclick string-injection from URLs.
     html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (match, text, url) => {
+      if (!/^(https?:\/\/|file:\/\/\/|cmd:)/i.test(url)) return text;
       const safeUrl = url.replace(/"/g, '&quot;');
       return `<a href="${safeUrl}" data-chat-link="${safeUrl}" target="_blank" rel="noopener">${text}</a>`;
     });

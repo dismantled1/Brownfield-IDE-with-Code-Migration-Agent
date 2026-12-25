@@ -72,7 +72,7 @@ const API = (() => {
     readFile: (path)             => get('/api/fs/file', { params: { path } }),
 
     /** Save a file. */
-    writeFile: (path, content)   => put('/api/fs/file', { path, content }),
+    writeFile: (path, content, project_root = null) => put('/api/fs/file', { path, content, project_root }),
 
     /** Create a new empty file. */
     createFile: (path)           => post('/api/fs/file', { path }),
@@ -110,6 +110,7 @@ const API = (() => {
 
     /** Open a project by absolute path. */
     open: (path)        => post('/api/workspace/open', { path }),
+    openDemo: ()        => post('/api/workspace/demo'),
 
     /** Close the current project. */
     close: ()           => post('/api/workspace/close'),
@@ -178,7 +179,10 @@ const API = (() => {
 
   // Phase 5: Development Agent
   const agent = {
-    develop: (request) => post('/api/agent/develop', { request }),
+    chat: (messages, active_file = null, cursor_line = null) =>
+      post('/api/agent/chat', { messages, active_file, cursor_line }),
+    develop: (request, active_file = null, messages = []) =>
+      post('/api/agent/develop', { request, active_file, messages }),
     result: (planId) => get(`/api/agent/result/${planId}`),
     providers: () => get('/api/agent/providers')
   };
@@ -206,23 +210,21 @@ const API = (() => {
   // Phase 3: AI Migration Agent (code generation)
   const migration = {
     // --- Phase 2: Analysis Engine ---
-    analyze: (scope, target_path, source_lang, target_lang, strategies, source_version = null, target_version = null) =>
-      post('/api/migration/analyze', { scope, target_path, source_lang, target_lang, strategies, source_version, target_version }),
+    analyze: (scope, target_path, source_lang, target_lang, strategies) =>
+      post('/api/migration/analyze', { scope, target_path, source_lang, target_lang, strategies }),
     status: () => get('/api/migration/status'),
     plan: () => get('/api/migration/plan'),
 
     // --- Phase 3: AI Migration Agent ---
-    generate: (scope, target_path, source_lang, target_lang, strategies, max_files = 40, source_version = null, target_version = null) =>
-      post('/api/migration/generate', { scope, target_path, source_lang, target_lang, strategies, max_files, source_version, target_version }),
+    generate: (scope, target_path, source_lang, target_lang, strategies, max_files = 40) =>
+      post('/api/migration/generate', { scope, target_path, source_lang, target_lang, strategies, max_files }),
     generateStatus: () => get('/api/migration/generate/status'),
     generatedFile: (path) => get('/api/migration/generate/file', { params: { path } }),
     handoff: () => get('/api/migration/generate/handoff'),
     resetGeneration: () => post('/api/migration/generate/reset'),
-
-    // --- Downloads ---
-    downloadProjectUrl: () => '/api/migration/download/project',
-    downloadFolderUrl: (path) => `/api/migration/download/folder?path=${encodeURIComponent(path)}`,
-    downloadFileUrl: (path) => `/api/migration/download/file?path=${encodeURIComponent(path)}`,
+    downloadProjectUrl: () => BASE + '/api/migration/download/project',
+    downloadFileUrl: path => BASE + '/api/migration/download/file?' + new URLSearchParams({ path }),
+    downloadFolderUrl: path => BASE + '/api/migration/download/folder?' + new URLSearchParams({ path }),
     downloadInfo: (type = 'project', path = null) => get('/api/migration/download/info', { params: { type, path } }),
 
     // --- Phase 4: Migration Validation & Approval ---
@@ -243,8 +245,8 @@ const API = (() => {
     history: () => get('/api/migration/history'),
 
     // --- Phase 6: Migration Orchestrator Workflow ---
-    startWorkflow: (scope, target_path, source_lang, target_lang, strategies, auto_apply = false, source_version = null, target_version = null) =>
-      post('/api/migration/workflow/start', { scope, target_path, source_lang, target_lang, strategies, auto_apply, source_version, target_version }),
+    startWorkflow: (scope, target_path, source_lang, target_lang, strategies, auto_apply = false) =>
+      post('/api/migration/workflow/start', { scope, target_path, source_lang, target_lang, strategies, auto_apply }),
     workflowStatus: () => get('/api/migration/workflow/status'),
     cancelWorkflow: () => post('/api/migration/workflow/cancel'),
     dashboard: () => get('/api/migration/workflow/dashboard'),

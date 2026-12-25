@@ -13,6 +13,17 @@ const TabBar = (() => {
   // ---------------------------------------------------------------------------
 
   function init() {
+    const reset = () => {
+      _tabs.length = 0;
+      _closed.length = 0;
+      _active = null;
+      _render();
+    };
+    EventBus.on('project:closed', reset);
+    EventBus.on('project:opened', ({ projectPath }) => {
+      const previous = WorkspaceState.get().projectPath;
+      if (previous && previous !== projectPath) reset();
+    });
     EventBus.on('file:open',    _onFileOpen);
     EventBus.on('file:close',   ({ path }) => close(path));
     EventBus.on('file:saved',   ({ path }) => _setDirty(path, false));

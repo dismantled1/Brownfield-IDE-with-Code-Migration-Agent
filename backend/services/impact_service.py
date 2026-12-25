@@ -40,17 +40,18 @@ class ImpactService:
         self.defined_funcs: Dict[str, Dict[str, Any]] = {}    # func_signature -> {file, line, name}
         self.circular_paths: List[List[str]] = []
 
-    def ensure_graph_ready(self, project_root: str, force: bool = False) -> None:
+    def ensure_graph_ready(self, project_root: str) -> None:
         """Ensure the dependency graph is built and matches the current analysis."""
-        resolved = str(Path(project_root).resolve())
-        if not force and self.project_path == resolved and self.file_dependents:
-            return
-
-        self.project_path = resolved
-        search_service.ensure_indexed(self.project_path)
+        self.project_path = str(Path(project_root).resolve())
+        
+        # Force build search index if search_service has no APIs
+        if not search_service.apis or search_service.project_path != self.project_path:
+            logger.info("Search service index is stale or empty. Building index...")
+            search_service.build_index(self.project_path)
 
         # Check if analysis_manager has active data
         if not analysis_manager.files:
+            logger.info("Analysis manager files are empty. Loading analysis cache...")
             cache_path = analysis_manager._get_cache_path(self.project_path)
             cache_data = analysis_manager._load_cache(cache_path)
             if cache_data:
@@ -62,11 +63,12 @@ class ImpactService:
                 analysis_manager.analyzed_at = cache_data.get("analyzed_at", "")
             else:
                 logger.warning("No analysis cache found. Graph will be empty until analysis completes.")
+                return
 
-        # Rebuild graph if needed
+        # Rebuild graph if the analysis timestamp has changed
         current_analyzed_at = analysis_manager.analyzed_at
-        if force or current_analyzed_at != self._last_analyzed_at or not self.file_dependents:
-            logger.info("Building dependency graph from analysis knowledge model...")
+        if current_analyzed_at != self._last_analyzed_at or not self.file_dependents:
+            logger.info("Rebuilding dependency graph from analysis knowledge model...")
             self._build_dependency_graph()
             self._last_analyzed_at = current_analyzed_at
 

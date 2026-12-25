@@ -103,6 +103,10 @@ const Migration = (() => {
   }
 
   function updateTargetIndicator() {
+    const source = document.getElementById('migration-source-lang')?.value || 'auto';
+    const target = document.getElementById('migration-target-lang')?.selectedOptions[0]?.textContent || 'Java';
+    const mode = document.getElementById('migration-mode-badge');
+    if (mode) mode.textContent = (source === 'auto' ? 'Auto detect' : source) + ' → ' + target;
     const scopeRadio = document.querySelector('input[name="migration-scope"]:checked');
     const scope = scopeRadio ? scopeRadio.value : 'file';
 
@@ -111,25 +115,8 @@ const Migration = (() => {
     const warningBoxEl = document.getElementById('migration-target-warning');
     const warningTextEl = document.getElementById('migration-target-warning-text');
     const targetBoxEl = document.getElementById('migration-target-box');
-    const modeBadgeEl = document.getElementById('migration-mode-badge');
     const btnStart = document.getElementById('btn-migration-start');
     const orchStartBtn = document.getElementById('migration-start-btn');
-
-    // Update mode badge (e.g. Python -> Java, Java -> Latest Version, Auto Detect -> Latest Version)
-    const srcLangEl = document.getElementById('migration-source-lang');
-    const tgtLangEl = document.getElementById('migration-target-lang');
-    const srcVal = srcLangEl ? srcLangEl.value : 'auto';
-    const tgtVal = tgtLangEl ? tgtLangEl.value : 'java';
-    const srcText = srcLangEl ? srcLangEl.options[srcLangEl.selectedIndex].text : 'Auto Detect';
-    const tgtText = tgtLangEl ? tgtLangEl.options[tgtLangEl.selectedIndex].text : 'Java';
-
-    let modeDisplay = '';
-    if (tgtVal === 'latest_version') {
-      modeDisplay = `${srcText} → Latest Version`;
-    } else {
-      modeDisplay = `${srcText} → ${tgtText}`;
-    }
-    if (modeBadgeEl) modeBadgeEl.textContent = modeDisplay;
 
     let badgeText = '';
     let pathText = '';
@@ -177,7 +164,7 @@ const Migration = (() => {
       isValid = true;
     } else if (scope === 'project') {
       badgeText = 'Entire Project';
-      pathText = 'Entire Project (Brownfield IDE)';
+      pathText = 'Entire open project';
       isValid = true;
     }
 
@@ -225,12 +212,8 @@ const Migration = (() => {
   }
 
   function _bindFormControls() {
-    // Language selects
-    const srcLangEl = document.getElementById('migration-source-lang');
-    const tgtLangEl = document.getElementById('migration-target-lang');
-    srcLangEl?.addEventListener('change', updateTargetIndicator);
-    tgtLangEl?.addEventListener('change', updateTargetIndicator);
-
+    ['migration-source-lang', 'migration-target-lang'].forEach(id =>
+      document.getElementById(id)?.addEventListener('change', updateTargetIndicator));
     // Custom radios
     const radios = document.querySelectorAll('input[name="migration-scope"]');
     radios.forEach(radio => {
@@ -290,18 +273,8 @@ const Migration = (() => {
   async function startMigrationAnalysis() {
     _stopPolling();
 
-    const rawSourceLang = document.getElementById('migration-source-lang')?.value || 'auto';
-    const rawTargetLang = document.getElementById('migration-target-lang')?.value || 'java';
-
-    let sourceLang = rawSourceLang;
-    let targetLang = rawTargetLang;
-    let sourceVer = null;
-    let targetVer = null;
-
-    if (rawTargetLang === 'latest_version') {
-      targetLang = rawSourceLang !== 'auto' ? rawSourceLang : 'auto';
-      targetVer = 'latest';
-    }
+    const sourceLang = document.getElementById('migration-source-lang')?.value || 'auto';
+    const targetLang = document.getElementById('migration-target-lang')?.value || 'java';
 
     const scopeEl = document.querySelector('input[name="migration-scope"]:checked');
     const scope = scopeEl ? scopeEl.value : 'project';
@@ -326,7 +299,8 @@ const Migration = (() => {
     }
 
     // Remember the chosen configuration so Phase 3 generation can reuse it
-    _lastConfig = { scope, targetPath, sourceLang, targetLang, strategies, sourceVer, targetVer, isLatestVersionMode: rawTargetLang === 'latest_version' };
+    // once the Phase 2 analysis (which produces the Migration Plan) completes.
+    _lastConfig = { scope, targetPath, sourceLang, targetLang, strategies };
 
     const btnStart = document.getElementById('btn-migration-start');
     const statusVal = document.getElementById('stat-current-status');
@@ -346,7 +320,7 @@ const Migration = (() => {
 
     try {
       // Call Backend API Endpoint
-      await API.migration.analyze(scope, targetPath, sourceLang, targetLang, strategies, sourceVer, targetVer);
+      await API.migration.analyze(scope, targetPath, sourceLang, targetLang, strategies);
       
       // Start real-time status polling
       _startPolling();

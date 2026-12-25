@@ -139,10 +139,6 @@ class MigrationOrchestrator:
                     target_path=req.target_path,
                     source_lang=req.source_lang,
                     target_lang=req.target_lang,
-                    source_language=req.source_language,
-                    target_language=req.target_language,
-                    source_version=req.source_version,
-                    target_version=req.target_version,
                     strategies=req.strategies or [],
                 )
                 
@@ -172,10 +168,6 @@ class MigrationOrchestrator:
                     target_path=req.target_path,
                     source_lang=req.source_lang,
                     target_lang=req.target_lang,
-                    source_language=req.source_language,
-                    target_language=req.target_language,
-                    source_version=req.source_version,
-                    target_version=req.target_version,
                     strategies=req.strategies or [],
                     max_files=100,
                 )

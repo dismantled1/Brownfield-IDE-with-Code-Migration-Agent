@@ -13,11 +13,20 @@ from backend.models.schemas import (
     WorkspaceState,
     SuccessResponse,
 )
-from backend.services import workspace_service, file_service
+from backend.services import workspace_service, file_service, demo_service
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+@router.post("/demo", response_model=OpenProjectResponse, summary="Open the inventory demo project")
+async def open_demo_project():
+    try:
+        project = demo_service.get_demo_project()
+    except (OSError, RuntimeError) as exc:
+        logger.error("Could not prepare demo project: %s", exc)
+        raise HTTPException(status_code=500, detail="Could not prepare the demo project folder.") from exc
+    return await open_project(OpenProjectRequest(path=str(project)))
 
 
 @router.get("/state", response_model=WorkspaceState, summary="Get workspace state")

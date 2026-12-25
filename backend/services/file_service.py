@@ -32,7 +32,7 @@ BINARY_EXTENSIONS = {
 
 # Folders to hide from the explorer by default
 HIDDEN_DIRS = {
-    ".git", "__pycache__", "node_modules", ".venv", "venv",
+    ".git", "__pycache__", "node_modules", ".venv", "venv", ".venv-ui", ".ui-deps",
     ".idea", ".vs", ".vscode", "dist", "build", ".gradle",
     ".mypy_cache", ".pytest_cache", ".tox",
 }
@@ -41,11 +41,7 @@ HIDDEN_DIRS = {
 MAX_EDITOR_FILE_SIZE = 10 * 1024 * 1024
 
 # Brownfield IDE projects extraction root
-import platform
-if platform.system() == "Windows":
-    PROJECTS_DIR = Path.home() / "brownfield-projects"
-else:
-    PROJECTS_DIR = Path("/tmp/brownfield-projects")
+PROJECTS_DIR = Path.home() / "brownfield-projects"
 
 
 # ---------------------------------------------------------------------------
@@ -222,6 +218,8 @@ def create_folder(project_root: str, relative_path: str) -> FileNode:
 def delete_item(project_root: str, relative_path: str) -> None:
     """Delete a file or folder (recursive)."""
     full_path = _validate_path(project_root, relative_path)
+    if full_path == Path(project_root).resolve():
+        raise ValueError("The workspace root cannot be deleted.")
     if not full_path.exists():
         raise FileNotFoundError(f"Not found: {relative_path}")
     if full_path.is_file() or full_path.is_symlink():
@@ -233,6 +231,10 @@ def delete_item(project_root: str, relative_path: str) -> None:
 def rename_item(project_root: str, relative_path: str, new_name: str) -> FileNode:
     """Rename a file or folder (same directory, new name)."""
     full_old = _validate_path(project_root, relative_path)
+    if full_old == Path(project_root).resolve():
+        raise ValueError("The workspace root cannot be renamed.")
+    if not new_name or new_name in (".", "..") or "/" in new_name or "\\" in new_name:
+        raise ValueError("Enter a file name without directory separators.")
     if not full_old.exists():
         raise FileNotFoundError(f"Not found: {relative_path}")
 
@@ -257,15 +259,15 @@ def search_files(project_root: str, query: str, max_results: int = 100) -> List[
     results: List[FileNode] = []
     q = query.lower()
 
-    for path in root.rglob("*"):
-        if len(results) >= max_results:
-            break
-        # Skip hidden dirs
-        parts = path.relative_to(root).parts
-        if any(p in HIDDEN_DIRS for p in parts):
-            continue
-        if q in path.name.lower():
+    for folder, dirs, files in os.walk(root, followlinks=False):
+        dirs[:] = [d for d in dirs if d not in HIDDEN_DIRS and not (Path(folder) / d).is_symlink()]
+        for name in dirs + files:
+            path = Path(folder) / name
+            if path.is_symlink() or q not in name.lower():
+                continue
             results.append(_build_node(path, root, max_depth=0))
+            if len(results) >= max_results:
+                return results
 
     return results
 

@@ -20,6 +20,9 @@ import time
 import logging
 import subprocess
 import sys
+import shutil
+import tempfile
+import os
 from pathlib import Path
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
@@ -33,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 HIDDEN_DIRS = {
     ".git", "__pycache__", "node_modules", ".venv", "venv", ".idea", ".vs",
-    ".vscode", "dist", "build", ".gradle", ".mypy_cache", ".pytest_cache", ".tox",
+    ".vscode", ".venv-ui", ".ui-deps", "dist", "build", ".gradle", ".mypy_cache", ".pytest_cache", ".tox",
 }
 
 CRITICAL_KEYWORDS = {"auth", "payment", "security", "login", "db", "config",
@@ -63,6 +66,8 @@ class ValidationEngine:
         bundle = agent_service.get_result(plan_id)
         if not bundle:
             raise KeyError(f"No proposed-change bundle for plan_id: {plan_id}")
+        if bundle.get("project_path") != self.project_path:
+            raise ValueError("This plan belongs to a different workspace. Generate it again in this workspace.")
 
         # Incremental: reuse a cached report unless forced.
         if not force and plan_id in self._reports:
@@ -80,7 +85,7 @@ class ValidationEngine:
             static = f_static.result()
             deps = f_deps.result()
 
-        tests = self._run_tests()
+        tests = self._run_tests(patches)
         impact = self._impact_validation(patches)
         risk = self._risk_analysis(bundle, syntax, deps, tests, impact)
 
@@ -94,7 +99,7 @@ class ValidationEngine:
             + [r for r in impact["results"] if r["status"] == "warn"]
         )
 
-        tests_failed = tests["status"] == "FAILED"
+        tests_failed = tests["status"] not in ("PASSED", "SKIPPED")
         validation_status = "FAILED" if (errors or tests_failed) else "PASSED"
 
         stats = bundle.get("stats", {})
@@ -327,17 +332,44 @@ class ValidationEngine:
     # Stage 4 — test execution
     # ------------------------------------------------------------------
 
-    def _run_tests(self) -> Dict[str, Any]:
-        cache_key = self.project_path
-        if cache_key in self._test_cache:
-            return self._test_cache[cache_key]
+    def _run_tests(self, patches: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Run tests against a temporary copy containing the proposed changes."""
+        root = Path(self.project_path).resolve()
+        if not self._discover_python_tests(root) and not any(
+            p.get("change_type") == "create" and Path(p.get("path", "")).name.startswith("test_")
+            for p in patches
+        ):
+            return {"status": "SKIPPED", "framework": None, "passed": 0, "failed": 0,
+                    "total": 0, "duration_ms": 0, "log": "No runnable Python tests detected."}
 
-        result = self._discover_and_run_tests()
-        self._test_cache[cache_key] = result
-        return result
+        def ignore(directory, names):
+            return [name for name in names if name in HIDDEN_DIRS or name.startswith(".env")
+                    or (Path(directory) / name).is_symlink()]
 
-    def _discover_and_run_tests(self) -> Dict[str, Any]:
-        root = Path(self.project_path)
+        try:
+            with tempfile.TemporaryDirectory(prefix="brownfield-validation-") as temp:
+                staged = Path(temp) / "project"
+                shutil.copytree(root, staged, ignore=ignore)
+                for patch in patches:
+                    target = (staged / patch["path"]).resolve()
+                    target.relative_to(staged.resolve())
+                    kind = patch["change_type"]
+                    if kind in ("create", "modify"):
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_text(patch.get("after", ""), encoding="utf-8")
+                    elif kind == "delete":
+                        target.unlink(missing_ok=True)
+                    elif kind == "rename":
+                        destination = (staged / patch["new_path"]).resolve()
+                        destination.relative_to(staged.resolve())
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        target.rename(destination)
+                return self._discover_and_run_tests(staged)
+        except Exception as exc:
+            return {"status": "FAILED", "framework": None, "passed": 0, "failed": 1,
+                    "total": 1, "duration_ms": 0, "log": f"Could not stage tests: {exc}"}
+
+    def _discover_and_run_tests(self, root: Path) -> Dict[str, Any]:
         test_files = self._discover_python_tests(root)
         if not test_files:
             return {"status": "SKIPPED", "framework": None, "passed": 0, "failed": 0,
@@ -366,7 +398,7 @@ class ValidationEngine:
             # pytest exit code 5 == no tests collected.
             if framework == "pytest" and rc == 5:
                 status = "SKIPPED"
-            elif failed > 0 or rc == 1:
+            elif failed > 0 or rc != 0:
                 status = "FAILED"
             elif passed == 0 and failed == 0:
                 # Nothing ran / couldn't determine — don't claim a failure.
@@ -385,12 +417,19 @@ class ValidationEngine:
                     "log": f"Test run exceeded {TEST_TIMEOUT_SECONDS}s and was aborted."}
         except Exception as exc:
             logger.warning(f"Test execution failed to start: {exc}")
-            return {"status": "SKIPPED", "framework": framework, "passed": 0, "failed": 0,
+            return {"status": "FAILED", "framework": framework, "passed": 0, "failed": 1,
                     "total": 0, "duration_ms": 0, "log": f"Could not run tests: {exc}"}
 
     def _discover_python_tests(self, root: Path) -> List[Path]:
         found = []
-        for p in root.rglob("*.py"):
+        candidates = []
+        for directory, dirs, files in os.walk(root, followlinks=False):
+            dirs[:] = [d for d in dirs if d not in HIDDEN_DIRS
+                       and not (Path(directory) / d).is_symlink()]
+            candidates.extend(Path(directory) / f for f in files if f.endswith(".py"))
+        for p in candidates:
+            if p.is_symlink():
+                continue
             rel = p.relative_to(root)
             if any(part in HIDDEN_DIRS for part in rel.parts):
                 continue

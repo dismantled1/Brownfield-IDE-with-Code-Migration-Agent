@@ -115,6 +115,8 @@ async def write_file(
     project_root: str = Depends(get_project_root),
 ):
     """Save (overwrite) a file with the given content."""
+    if body.project_root and Path(body.project_root).resolve() != Path(project_root).resolve():
+        raise HTTPException(status_code=409, detail="The workspace changed before this file could be saved.")
     try:
         await file_service.write_file(project_root, body.path, body.content)
         return SuccessResponse(message=f"Saved: {body.path}")

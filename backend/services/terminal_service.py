@@ -7,13 +7,36 @@ Falls back to subprocess pipes if pywinpty is unavailable.
 
 import asyncio
 import logging
+import os
 import queue
+import shutil
 import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, Optional
 
 logger = logging.getLogger(__name__)
+
+
+def _shell_command() -> list[str]:
+    """Resolve an executable explicitly, including when Windows PATH is incomplete."""
+    if os.name == "nt":
+        system = os.environ.get("SystemRoot", r"C:\Windows")
+        candidates = [
+            os.path.join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+            shutil.which("pwsh.exe"),
+            shutil.which("powershell.exe"),
+            os.environ.get("COMSPEC"),
+            os.path.join(system, "System32", "cmd.exe"),
+        ]
+        for candidate in candidates:
+            if candidate and os.path.isfile(candidate):
+                return [candidate, "-NoLogo", "-NoProfile"] if "powershell" in os.path.basename(candidate).lower() or "pwsh" in os.path.basename(candidate).lower() else [candidate]
+    else:
+        shell = os.environ.get("SHELL") or shutil.which("bash") or "/bin/sh"
+        if os.path.isfile(shell):
+            return [shell, "-i"]
+    raise RuntimeError("No usable shell was found on this machine.")
 
 # Detect whether pywinpty is available
 try:
@@ -68,15 +91,13 @@ class TerminalSession:
         """Start a real PTY via pywinpty."""
         try:
             self._pty = _PtyProcess.spawn(
-                ["powershell.exe", "-NoLogo"],
+                _shell_command(),
                 dimensions=(self.rows, self.cols),
                 cwd=self.cwd,
             )
         except Exception as exc:
             logger.error(f"PTY spawn failed: {exc}")
-            # Fall back to subprocess
-            self._start_subprocess()
-            return
+            raise RuntimeError(f"Could not start an interactive terminal: {exc}") from exc
 
         self._reader_thread = threading.Thread(
             target=self._pty_reader_loop, daemon=True, name=f"pty-{self.session_id[:8]}"
@@ -101,11 +122,11 @@ class TerminalSession:
         self._output_queue.put(None)  # EOF sentinel
 
     def _start_subprocess(self) -> None:
-        """Fallback: start cmd.exe or bash via subprocess with pipes."""
+        """Fallback: start cmd.exe via subprocess with pipes."""
         import subprocess
         try:
             self._proc = subprocess.Popen(
-                ["powershell.exe", "-NoLogo"],
+                _shell_command(),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -115,44 +136,8 @@ class TerminalSession:
                 errors="replace",
                 bufsize=1,
             )
-        except Exception:
-            try:
-                self._proc = subprocess.Popen(
-                    ["cmd.exe"],
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    cwd=self.cwd,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    bufsize=1,
-                )
-            except Exception:
-                try:
-                    self._proc = subprocess.Popen(
-                        ["/bin/bash"],
-                        stdin=subprocess.PIPE,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        cwd=self.cwd,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                        bufsize=1,
-                    )
-                except Exception:
-                    self._proc = subprocess.Popen(
-                        ["/bin/sh"],
-                        stdin=subprocess.PIPE,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        cwd=self.cwd,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                        bufsize=1,
-                    )
+        except OSError as exc:
+            raise RuntimeError(f"Could not start the shell: {exc}") from exc
 
         self._reader_thread = threading.Thread(
             target=self._subprocess_reader_loop,
@@ -164,7 +149,10 @@ class TerminalSession:
     def _subprocess_reader_loop(self) -> None:
         """Background thread: read subprocess stdout → queue."""
         try:
-            for line in self._proc.stdout:
+            while self._alive:
+                line = self._proc.stdout.read(1)
+                if not line:
+                    break
                 if not self._alive:
                     break
                 self._output_queue.put(line)
@@ -265,7 +253,15 @@ class TerminalManager:
         return session_id
 
     def get_session(self, session_id: str) -> Optional[TerminalSession]:
-        return self._sessions.get(session_id)
+        with self._lock:
+            return self._sessions.get(session_id)
+
+    def close_all(self) -> None:
+        with self._lock:
+            sessions = list(self._sessions.values())
+            self._sessions.clear()
+        for session in sessions:
+            session.kill()
 
     def kill_session(self, session_id: str) -> None:
         with self._lock:

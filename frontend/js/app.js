@@ -127,7 +127,7 @@ function _initHeaderButtons() {
   });
 
   document.getElementById('btn-new-terminal')?.addEventListener('click', () => {
-    TerminalManager.createSession();
+    TerminalManager.togglePanel();
   });
 }
 
@@ -146,10 +146,6 @@ function _hideWelcome() { document.getElementById('welcome-screen').style.displa
 
 function _initProjectEvents() {
   EventBus.on('project:opened', ({ projectName, projectPath }) => {
-    const current = WorkspaceState.get();
-    if (current.projectPath && current.projectPath !== projectPath) {
-      WorkspaceState.clearProject();
-    }
     WorkspaceState.setProject(projectPath, projectName);
     _hideWelcome();
     _showIDE();
@@ -207,14 +203,15 @@ async function _restoreWorkspace() {
 // ---------------------------------------------------------------------------
 
 function _loadMonaco() {
+  const monacoBase = window.location.origin + '/vendor/monaco/';
   require.config({
-    paths: { 'vs': 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs' },
+    paths: { 'vs': '/vendor/monaco/vs' },
   });
 
   window.MonacoEnvironment = {
     getWorkerUrl: () => URL.createObjectURL(new Blob([`
-      self.MonacoEnvironment = { baseUrl: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/' };
-      importScripts('https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/base/worker/workerMain.js');
+      self.MonacoEnvironment = { baseUrl: '${monacoBase}' };
+      importScripts('${monacoBase}vs/base/worker/workerMain.js');
     `], { type: 'text/javascript' })),
   };
 

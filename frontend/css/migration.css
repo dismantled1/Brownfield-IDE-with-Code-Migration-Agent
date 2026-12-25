@@ -1177,3 +1177,15 @@
 .log-error .console-icon { color: var(--color-error); }
 .log-error .console-message { color: var(--color-error); }
 
+.migration-download-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.migration-download-actions button:disabled { opacity: .45; cursor: not-allowed; }
+.migration-staging-path {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
