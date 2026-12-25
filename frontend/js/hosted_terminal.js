@@ -52,7 +52,10 @@ const HostedTerminal = (() => {
       const token = generation;
       const snap = await snapshot();
       if (token !== generation) return;
-      if (!worker) worker = new Worker('js/python_terminal_worker.js');
+      if (!worker) {
+        write('[Loading Python runtime...]\n');
+        worker = new Worker('js/python_terminal_worker.js');
+      }
       const currentWorker = worker;
       const result = await new Promise((resolveResult, reject) => {
         currentWorker.onmessage = ({ data }) => {
@@ -162,7 +165,10 @@ const HostedTerminal = (() => {
       }
     });
     write('Browser workspace terminal. Type help to see commands.\n'); prompt();
-    return { close() { stop(); listener.dispose(); } };
+    return {
+      afterClear() { line = ''; cursor = 0; prompt(); },
+      close() { stop(); listener.dispose(); }
+    };
   }
   return { create, words, resolve };
 })();

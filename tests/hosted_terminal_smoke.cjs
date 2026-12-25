@@ -17,7 +17,7 @@ const assert = require('node:assert/strict');
     console.log('Page loaded');
     await page.locator('#btn-open-demo').click();
     console.log('Demo opened');
-    await page.locator('#btn-terminal-start').click();
+    await page.locator('#btn-new-terminal').click();
     console.log('Terminal opened');
     const input = page.locator('.terminal-pane.active .xterm-helper-textarea');
     await page.locator('.terminal-pane.active .xterm').click();

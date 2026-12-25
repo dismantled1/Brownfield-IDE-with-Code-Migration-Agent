@@ -34,7 +34,9 @@ const TerminalManager = (() => {
     document.getElementById('btn-terminal-start')?.addEventListener('click', createSession);
     document.getElementById('btn-terminal-clear')?.addEventListener('click', () => {
       if (_active && _sessions[_active]) {
-        _sessions[_active].term.clear();
+        const session = _sessions[_active];
+        session.term.clear();
+        session.hosted?.afterClear();
         _sessions[_active].term.focus();
       }
     });
@@ -48,7 +50,7 @@ const TerminalManager = (() => {
       if ((event.ctrlKey || event.metaKey) && event.code === 'Backquote' && !event.altKey) {
         event.preventDefault();
         event.stopPropagation();
-        if (event.shiftKey) createSession(); else togglePanel();
+        if (event.shiftKey) createSession(); else openFromToolbar();
       }
     }, true);
     _bindResizePanel();
@@ -73,6 +75,11 @@ const TerminalManager = (() => {
   function togglePanel() {
     const panel = document.getElementById('terminal-panel');
     if (panel) setPanelVisible(panel.classList.contains('hidden'));
+  }
+
+  function openFromToolbar() {
+    if (!Object.keys(_sessions).length) return createSession();
+    togglePanel();
   }
 
   async function createSession() {
@@ -410,5 +417,5 @@ const TerminalManager = (() => {
     });
   }
 
-  return { init, createSession, togglePanel };
+  return { init, createSession, togglePanel, openFromToolbar };
 })();

@@ -127,7 +127,7 @@ function _initHeaderButtons() {
   });
 
   document.getElementById('btn-new-terminal')?.addEventListener('click', () => {
-    TerminalManager.togglePanel();
+    TerminalManager.openFromToolbar();
   });
 }
 
