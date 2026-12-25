@@ -244,8 +244,10 @@ const Editor = (() => {
       model._originalContent = content;
       EventBus.emit('file:saved', { path });
       Toast.show('Saved', 'success');
+      return true;
     } catch (err) {
       Toast.show(`Save failed: ${err.message}`, 'error');
+      return false;
     }
   }
 
@@ -391,5 +393,9 @@ const Editor = (() => {
     }, 100);
   }
 
-  return { init, layout, getActiveFilePath, getCursorPosition, openAndHighlight, refreshOpenFiles };
+  async function flush() {
+    const results = await Promise.all(Object.keys(_models).filter(_isModelDirty).map(_save));
+    if (results.some(result => !result)) throw new Error('Some files could not be saved.');
+  }
+  return { init, layout, getActiveFilePath, getCursorPosition, openAndHighlight, refreshOpenFiles, flush };
 })();

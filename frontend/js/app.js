@@ -227,6 +227,19 @@ function _loadMonaco() {
 
 document.addEventListener('DOMContentLoaded', async () => {
   console.log('[Brownfield IDE] Booting Phase 1…');
+  if (HostedWorkspace.enabled) {
+    document.getElementById('hosted-note')?.removeAttribute('hidden');
+    const exportButton = document.getElementById('btn-hosted-export');
+    if (exportButton) {
+      exportButton.hidden = false;
+      exportButton.addEventListener('click', async () => {
+        try { await Editor.flush(); await HostedWorkspace.exportZip(); }
+        catch (err) { Toast.show('Export failed: ' + err.message, 'error'); }
+      });
+    }
+    const terminal = document.getElementById('btn-new-terminal');
+    if (terminal) { terminal.disabled = true; terminal.title = 'Terminal requires the local IDE.'; }
+  }
 
   // Ensure correct initial display states
   _hideIDE();

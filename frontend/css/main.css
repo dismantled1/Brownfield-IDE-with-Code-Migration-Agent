@@ -505,3 +505,4 @@ button:focus:not(:focus-visible) { outline: none; }
 @keyframes toastIn   { from { opacity: 0; transform: translateX(100%); } to { opacity: 1; transform: translateX(0); } }
 @keyframes toastOut  { to   { opacity: 0; transform: translateX(110%); } }
 @keyframes blink     { 0%,100% { opacity: 1; } 50% { opacity: 0; } }
+.hidden, [hidden] { display: none !important; }

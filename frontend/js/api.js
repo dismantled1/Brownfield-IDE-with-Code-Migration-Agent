@@ -14,6 +14,7 @@ const API = (() => {
   // ---------------------------------------------------------------------------
 
   async function _request(method, path, { body, params, signal } = {}) {
+    if (HostedWorkspace.enabled) throw new Error('This feature requires the local IDE backend. Browser workspaces support editing and ZIP export.');
     let url = `${BASE}${path}`;
     if (params) {
       const qs = new URLSearchParams(
@@ -253,5 +254,11 @@ const API = (() => {
     archivedReport: (migration_id) => get(`/api/migration/workflow/history/${migration_id}/report`)
   };
 
+  if (HostedWorkspace.enabled) {
+    for (const key of ['tree','children','readFile','writeFile','createFile','createFolder','deleteItem','rename','search','uploadZip'])
+      fs[key] = HostedWorkspace[key];
+    for (const key of ['open','openDemo','close','recent','removeRecent','state'])
+      workspace[key] = HostedWorkspace[key];
+  }
   return { fs, workspace, terminal, health, analysis, search, impact, agent, validation, source, migration };
 })();

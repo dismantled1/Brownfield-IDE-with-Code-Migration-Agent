@@ -89,6 +89,19 @@ const WelcomeScreen = (() => {
   }
 
   async function showOpenFolderDialog() {
+    if (HostedWorkspace.enabled) {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.webkitdirectory = true;
+      input.onchange = async () => {
+        if (!input.files.length) return;
+        _setLoading(true, 'Importing folder…');
+        try { _acceptProject(await HostedWorkspace.uploadFolder([...input.files])); }
+        catch (err) { Toast.show('Folder import failed: ' + err.message, 'error'); _setLoading(false); }
+      };
+      input.click();
+      return;
+    }
     const path = await Helpers.promptModal({
       title: `${Icons.getUI('folder')} Open Folder`,
       label: 'Enter the absolute path to your project folder:',
@@ -120,26 +133,25 @@ const WelcomeScreen = (() => {
     _setLoading(true, 'Opening project…');
     try {
       const result = path === null ? await API.workspace.openDemo() : await API.workspace.open(path);
-      EventBus.emit('project:opened', {
-        projectName: result.project_name,
-        projectPath: result.project_path,
-        tree: result.tree,
-      });
+      _acceptProject(result);
     } catch (err) {
       Toast.show(`Could not open project: ${err.message}`, 'error');
       _setLoading(false);
     }
   }
 
+  function _acceptProject(result) {
+    _setLoading(false);
+    EventBus.emit('project:opened', {
+      projectName: result.project_name, projectPath: result.project_path, tree: result.tree
+    });
+  }
+
   async function _uploadZip(file) {
     _setLoading(true, `Uploading ${file.name}…`);
     try {
       const result = await API.fs.uploadZip(file);
-      EventBus.emit('project:opened', {
-        projectName: result.project_name,
-        projectPath: result.project_path,
-        tree: result.tree,
-      });
+      _acceptProject(result);
     } catch (err) {
       Toast.show(`ZIP upload failed: ${err.message}`, 'error');
       _setLoading(false);
